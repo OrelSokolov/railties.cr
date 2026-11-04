@@ -1,10 +1,6 @@
 name: railties_cr
-version: 0.1.17
+version: 0.1.18
 crystal: ">= 1.21.0"
-development_dependencies:
-  carat:
-    github: OrelSokolov/carat.cr
-    version: ~> 0.4.0
 dependencies:
   attr_reader_cr:
     github: OrelSokolov/attr_reader.cr
@@ -26,9 +22,13 @@ dependencies:
     version: ~> 0.1.0
   icr:
     github: OrelSokolov/icr.cr
-targets:
-  crails:
-    main: src/crails_cli.cr
+    version: ~> 1.8.0
+  project_watch:
+    github: OrelSokolov/project_watch.cr
+development_dependencies:
+  carat:
+    github: OrelSokolov/carat.cr
+    version: ~> 0.4.0
 
 # Контракт поставки carat (OrelSokolov/carat): ключ targets шарды
 # игнорируют. GlobalInstaller не запускает shards install — зависимости
@@ -37,3 +37,8 @@ binaries:
   crails:
     main: src/crails_cli.cr
     prebuild: shards install
+# Дублируем для обычного shards build (carat этот ключ игнорирует,
+# shards — не знает binaries).
+targets:
+  crails:
+    main: src/crails_cli.cr

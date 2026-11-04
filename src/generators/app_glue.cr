@@ -117,11 +117,16 @@ module CRails
         unless src.includes?("establish_connection")
           anchor = "CRails.application.initialize!"
           block = <<-CODE
-            if (url = ENV["DATABASE_URL"]?)
-              ActiveRecord::Base.establish_connection(url)
-            elsif File.exists?("config/database.yml")
-              ActiveRecord::Base.establish_connection_from_yaml(
-                "config/database.yml", CRails.env.to_s.downcase)
+            begin
+              if (url = ENV["DATABASE_URL"]?)
+                ActiveRecord::Base.establish_connection(url)
+              elsif File.exists?("config/database.yml")
+                ActiveRecord::Base.establish_connection_from_yaml(
+                  "config/database.yml", CRails.env.to_s.downcase)
+              end
+            rescue ex : ActiveRecord::ConnectionNotEstablished
+              abort "Database connection failed: \#{ex.message}\\n" \\
+                    "Run `bin/crails db:create` and `bin/crails db:migrate` first."
             end
 
             CODE
@@ -157,20 +162,49 @@ require "../spec/mailers/previews/**"
 CRails.dev_endpoints["/rails/mailers"] = ->(ctx : HTTP::Server::Context) { ActionMailer::PreviewServer.serve?(ctx) }),
       }
 
+      # Monorepo checkout root, located from the working directory: walk
+      # up until a railties.cr shard appears. The binary's own location
+      # (railties.cr/bin, ./.carat/bin, ~/.carat/bin) says nothing about
+      # the checkout — a carat-installed crails carries no checkout around
+      # the binary, but carat stores the WHOLE monorepo per version in
+      # its store, so fall back to the installed copy: `crails new` then
+      # works from any directory.
+      def self.repo_root : String?
+        dir = Dir.current
+        loop do
+          return dir if File.exists?(File.join(dir, "railties.cr", "shard.yml"))
+          parent = File.dirname(dir)
+          break if parent == dir
+          dir = parent
+        end
+        # NB: Crystal's File.expand_path does NOT expand "~" (unlike Ruby) —
+        # build the carat home from $HOME, the way carat itself does.
+        carat_home = ENV["CARAT_HOME"]? ||
+                     (ENV["HOME"]?.try { |h| File.join(h, ".carat") })
+        if carat_home
+          pointer = File.join(carat_home, "shards", "crails", "current")
+          if File.exists?(pointer)
+            stored = File.join(carat_home, "shards", "crails", File.read(pointer).strip)
+            return stored if File.exists?(File.join(stored, "railties.cr", "shard.yml"))
+          end
+        end
+        nil
+      end
+
       def self.ensure_shard(gen : Base, shard : String) : Nil
         return unless deps = SHARDS[shard]?
 
-        exe = Process.executable_path
-        railties_dir = exe ? File.dirname(File.dirname(exe)) : nil
-        repo_root = railties_dir ? File.dirname(railties_dir.not_nil!) : nil
-        target = repo_root ? File.join(repo_root.not_nil!, SHARDS[shard][0]) : nil
-        if target && File.exists?(target)
+        root = repo_root
+        if root
           deps.each do |dep|
             name = dep.chomp(".cr") + "_cr"
             link = File.join("lib", name)
             next if File.exists?(link)
-            dep_target = File.join(repo_root.not_nil!, dep)
-            next unless File.exists?(dep_target)
+            # Dev checkout: the framework shard's sibling dir; carat store:
+            # the root lib/ resolved by the crails shard's prebuild.
+            dep_target = {File.join(root, dep), File.join(root, "lib", name)}
+                           .find { |c| File.exists?(c) }
+            next unless dep_target
             FileUtils.mkdir_p("lib")
             gen.say("symlink", "lib/#{name}")
             File.symlink(dep_target, link) unless gen.pretend?
@@ -185,6 +219,30 @@ CRails.dev_endpoints["/rails/mailers"] = ->(ctx : HTTP::Server::Context) { Actio
         anchor = %(require "railties_cr"\n)
         return unless src.includes?(anchor)
         src = src.sub(anchor, %(require "railties_cr"\n#{req}\n))
+        gen.say("patch", path)
+        File.write(path, src) unless gen.pretend?
+
+        ensure_active_storage_config(gen) if deps.includes?("active_storage.cr")
+      end
+
+      # Применяет config.active_storage.variant_processor приложения к
+      # ActiveStorage.variant_processor до boot — то, что в Rails делает
+      # ActiveStorage::Engine в after_initialize (`app.config.
+      # active_storage.variant_processor || :mini_magick`). Вызывается,
+      # когда генератор вайрит active_storage (mailbox); railties_cr сам
+      # не зависит от active_storage_cr, поэтому присваивание живёт в
+      # коде приложения.
+      def self.ensure_active_storage_config(gen : Base) : Nil
+        path = File.join("src", "app.cr")
+        return unless File.exists?(path)
+        src = File.read(path)
+        glue = %(ActiveStorage.variant_processor = CRails.application.config.active_storage.variant_processor)
+        return if src.includes?(glue)
+        anchor = "CRails.application.initialize!"
+        return unless src.includes?(anchor)
+        src = src.sub(anchor, "# config.active_storage.variant_processor — как ActiveStorage::Engine\n" \
+                          "# after_initialize в Rails (8.1.4: :mini_magick | :vips | :disabled).\n" \
+                          "#{glue}\n\n#{anchor}")
         gen.say("patch", path)
         File.write(path, src) unless gen.pretend?
       end

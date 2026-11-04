@@ -19,7 +19,7 @@
 # remaining Rails entries (Sendfile, Executor, ServerTiming,
 # LocalCache, MethodOverride, RemoteIp, ConditionalGet, ETag,
 # TempfileReaper, propshaft/reloader/AR-specific) have no CRails
-# counterpart yet — see ../PLAN.md.
+# counterpart yet — see ../plans/PLAN.md.
 
 require "http/server/handler"
 require "active_support_cr"
@@ -230,14 +230,16 @@ module CRails
 
     # ActionDispatch::ShowExceptions + DebugExceptions port: the rescue
     # ladder — RoutingError -> 404 HTML page, TooManyRequests -> 429,
-    # anything else -> 500 (backtrace in development). HTML error pages
-    # come from public/#{status}.html under CRails.root — the
-    # ActionDispatch::PublicExceptionsController behavior; when the app
-    # ships no such file, a built-in minimal page is served instead.
+    # anything else -> 500 (backtrace in development). In development the
+    # 404/500 bodies are the DebugExceptions HTML pages (routes table,
+    # params/request body — see debug_exceptions.cr); test/production
+    # serve the app's public/#{status}.html when it ships one
+    # (PublicExceptionsController port), else the built-in minimal pages.
     class ShowExceptions
       include HTTP::Handler
+      include Configurable
 
-      NOT_FOUND_PAGE   = "<!doctype html><html><body><h1>404 Not Found</h1></body></html>"
+      NOT_FOUND_PAGE     = "<!doctype html><html><body><h1>404 Not Found</h1></body></html>"
       UNPROCESSABLE_PAGE = "<!doctype html><html><body><h1>422 Unprocessable Content</h1></body></html>"
       INTERNAL_ERROR_PAGE = "<!doctype html><html><body><h1>500 Internal Server Error</h1></body></html>"
 
@@ -276,7 +278,13 @@ module CRails
       def call(context : HTTP::Server::Context) : Nil
         call_next(context)
       rescue ex : ActionController::RoutingError
-        render_error_page(context, 404, NOT_FOUND_PAGE)
+        if CRails.env.development?
+          context.response.status_code = 404
+          context.response.headers["Content-Type"] = "text/html; charset=UTF-8"
+          context.response.print DebugExceptions.routing_error_page(context, ex, application)
+        else
+          render_error_page(context, 404, NOT_FOUND_PAGE)
+        end
       rescue ex : ActionController::TooManyRequests
         CRails.logger.warn { "#{context.request.method} #{context.request.path} rate limited (429)" }
         context.response.status_code = 429
@@ -293,6 +301,7 @@ module CRails
         render_error_page(context, 422, UNPROCESSABLE_PAGE)
       rescue ex : ActionController::InvalidCrossOriginRequest
         # Кросс-доменный <script src=...> на защищённый JS-ответ -> 422.
+        # Страница — public/422.html, как PublicExceptionsController.
         CRails.logger.warn { "#{context.request.method} #{context.request.path} cross-origin JavaScript blocked (422)" }
         render_error_page(context, 422, UNPROCESSABLE_PAGE)
       rescue ex : ActionController::TypedParams::Invalid
@@ -315,13 +324,9 @@ module CRails
         end
         CRails.logger.error(exception: ex) { "#{context.request.method} #{context.request.path} failed" }
         if CRails.env.development?
-          # DebugExceptions counterpart: в development — бэктрейс plain
-          # text вместо public/500.html.
           context.response.status_code = 500
-          context.response.headers["Content-Type"] = "text/plain; charset=utf-8"
-          body = "500 Internal Server Error"
-          body += "\n#{ex}\n#{ex.backtrace?.try(&.join('\n'))}"
-          context.response.print body
+          context.response.headers["Content-Type"] = "text/html; charset=utf-8"
+          context.response.print DebugExceptions.internal_error_page(context, ex, application)
         else
           render_error_page(context, 500, INTERNAL_ERROR_PAGE)
         end
@@ -397,8 +402,10 @@ module CRails
           return
         end
         unless match
+          # Rails message format — the dev Routing Error page shows it
+          # verbatim: No route matches [GET] "/path".
           raise ActionController::RoutingError.new(
-            "No route matches #{context.request.method} #{context.request.path}")
+            %(No route matches [#{context.request.method}] "#{context.request.path}"))
         end
         klass = ActionController::Dispatch.resolve(match.route.controller)
         unless klass

@@ -1,3 +1,5 @@
+require "./changes_checker"
+
 module CRails
   module CLI
     module Build
@@ -23,6 +25,14 @@ module CRails
           puts "    compiled in #{elapsed}s"
         end
         ok
+      end
+
+      # Builds bin/app only when app sources or dependencies changed since
+      # the last build (see ChangesChecker). Returns true when the binary
+      # is already up to date. `force` rebuilds unconditionally (--build).
+      def self.build_if_needed(release : Bool = false, force : Bool = false) : Bool
+        return true if !force && !ChangesChecker.changed?
+        build(release)
       end
     end
   end

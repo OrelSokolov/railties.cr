@@ -7,6 +7,7 @@ require "propshaft_cr"
 require "./observability"
 require "./credentials"
 require "./middleware"
+require "./debug_exceptions"
 require "./host_authorization"
 require "./ssl"
 require "./secure_headers"
@@ -25,9 +26,20 @@ class ActionController::Base
 end
 
 # CRails — the `Rails` module equivalent (the `CRails` namespace is the
-# only intentional 1:1 difference, see ../PLAN.md).
+# only intentional 1:1 difference, see ../plans/PLAN.md).
 module CRails
-  VERSION = "0.1.0"
+  # Версия подтягивается из shard.yml при компиляции — единственный
+  # источник правды, ручной копии для синхронизации нет. Пути привязаны
+  # к __DIR__ (read_file? резолвит относительные пути от CWD компилятора):
+  # ../../shard.yml — distribution-манифест приложения/монорепо, если
+  # источники лежат внутри него; ../shard.yml — собственный манифест
+  # шарда (чекаут репозитория и установка библиотекой в lib/).
+  VERSION = {{ begin
+    manifest = read_file?("#{__DIR__}/../../shard.yml") || read_file?("#{__DIR__}/../shard.yml") || ""
+    line = manifest.lines.find { |l| l.starts_with?("version:") }
+    line || raise("src/railties_cr.cr: no `version:` found in shard.yml next to the sources")
+    line.split(":")[1].strip
+  end }}
 
   enum Env
     Development
@@ -137,6 +149,16 @@ module CRails
       return handler if path == prefix || path.starts_with?("#{prefix}/")
     end
     nil
+  end
+
+  # config.active_storage — опции Active Storage из config/application.cr
+  # приложения (аналог config.active_storage ActiveRecord-гема). Дефолты —
+  # как у движка 8.1.4 (`config.active_storage.variant_processor ||
+  # :mini_magick`); применяется клей приложения, см. Config#active_storage.
+  class ActiveStorageConfig
+    # :mini_magick (дефолт 8.1.4) | :vips | :disabled — движок
+    # резолвит transformer: ImageMagick / Vips / NullTransformer.
+    attr_accessor variant_processor : Symbol = :mini_magick
   end
 
   class Config
@@ -262,6 +284,15 @@ module CRails
       assets
     end
 
+    # config.active_storage.* — railties_cr не зависит от
+    # active_storage_cr (шард подключается в приложение генераторами),
+    # поэтому движок не может применить конфиг сам, как ActiveStorage::
+    # Engine в after_initialize; вместо этого клей приложения
+    # (AppGlue.ensure_active_storage_config) присваивает
+    # ActiveStorage.variant_processor до boot.
+    attr_accessor active_storage : CRails::ActiveStorageConfig =
+      CRails::ActiveStorageConfig.new
+
     # Дефолтные load path: подкаталоги app/assets/* (аналог
     # paths["app/assets"].existent_directories в railtie гема) +
     # vendor/assets/* + vendor/javascript (importmap-пины) +
@@ -294,13 +325,12 @@ module CRails
       # Named route helpers (`*_path`/`*_url`, Routes::UrlHelpers) resolve
       # against the application's route set.
       CRails::Routes::UrlHelpers.route_set = @routes
-      # Polymorphic form URLs (`form_with model:` without `url:`)
-      # resolve against the same route set — the FormHelper hook points
-      # at UrlHelpers.polymorphic_path (action_view_cr cannot reach the
-      # route set itself).
-      ActionView::Helpers::FormHelper.polymorphic_path = ->(models : Array(ActionView::FormModel)) do
-        CRails::Routes::UrlHelpers.polymorphic_path(models)
-      end
+      # form_with model: resolves its URL polymorphically against the same
+      # set (scaffold-style forms without an explicit url:).
+      ActionView::Helpers::FormHelper.polymorphic_path =
+        ->(models : Array(ActionView::FormModel)) {
+          CRails::Routes::UrlHelpers.polymorphic_path(models)
+        }
     end
 
     # Сборка ассетов (аналог Rails.application.assets): load path из
