@@ -5,11 +5,18 @@ module CRails
   module Generators
     # `crails new APP_PATH` — generates the Iteration 0 app skeleton.
     class App
-      def self.run(path : String) : Nil
-        new(path).run
+      @path : String
+      @skip_install : Bool = false
+
+      def self.run(argv : Array(String)) : Nil
+        new(argv).run
       end
 
-      def initialize(@path : String)
+      def initialize(argv : Array(String))
+        path = argv.find { |a| !a.starts_with?('-') } ||
+          abort("Usage: crails new APP_PATH [--skip-install]")
+        @path = path
+        @skip_install = argv.includes?("--skip-install")
         @name = File.basename(File.expand_path(@path))
       end
 
@@ -18,29 +25,6 @@ module CRails
         abort "ERROR: #{dir} already exists" if File.exists?(dir)
 
         exe = Process.executable_path || abort("ERROR: cannot locate the crails binary")
-        # The monorepo is located from the working directory or the carat
-        # store (AppGlue.repo_root), not from the binary path — a
-        # carat-installed crails keeps the whole monorepo in
-        # ~/.carat/shards/crails/<version>/.
-        repo_root = AppGlue.repo_root ||
-          abort "ERROR: no CRails monorepo above #{Dir.current} and no carat-installed crails — " \
-                "run from inside the checkout or `carat install OrelSokolov/crails`"
-        # Inside the checkout lib/ symlinks stay relative — but ONLY when
-        # the repo sits straight above the app (rel is pure ".." segments,
-        # which collapse lexically from lib/). Any named component in rel
-        # (the repo hangs off another branch of the tree, e.g. an app
-        # generated from the carat store) would dangle, so that case gets
-        # absolute links.
-        rel = Path[repo_root].relative_to?(Path[dir])
-        if rel && rel.to_s.split('/').all? { |part| part == ".." }
-          link_to = ->(path_in_repo : String) {
-            File.join(rel, "..", path_in_repo).to_s
-          }
-        else
-          link_to = ->(path_in_repo : String) {
-            File.join(repo_root, path_in_repo).to_s
-          }
-        end
 
         puts "      create  #{@path}"
         dirs = [
@@ -50,36 +34,6 @@ module CRails
           "db", "public", "bin", "lib",
         ]
         dirs.each { |d| FileUtils.mkdir_p(File.join(dir, d)) }
-
-        # Framework shards are wired as lib/ symlinks into the monorepo.
-        # The framework shards live in their own repos and resolve into the
-        # root lib/ (dev checkout: shards install of the crails shard;
-        # carat-installed monorepo ~/.carat/shards/crails/<ver>/: prebuild
-        # does the same). Only railties.cr/ is a real dir here. First
-        # existing source wins; shards treats duplicate path deps across
-        # the graph as ambiguous sources, so the app's shard.yml stays
-        # free of framework dependencies.
-        {"active_support_cr" => {"lib/active_support_cr"},
-         "attr_reader_cr"    => {"railties.cr/lib/attr_reader_cr", "lib/attr_reader_cr"},
-         "erb_cr"            => {"lib/erb_cr"},
-         "action_view_cr"    => {"lib/action_view_cr"},
-         "action_pack_cr"    => {"lib/action_pack_cr"},
-         "active_record_cr"  => {"lib/active_record_cr"},
-         "railties_cr"       => {"railties.cr"},
-         "importmap_cr"      => {"lib/importmap_cr"},
-         "propshaft_cr"      => {"lib/propshaft_cr"},
-         "db"                => {"lib/db"},
-         "pg"                => {"lib/pg"},
-         "sqlite3"           => {"lib/sqlite3"},
-         "brotli"            => {"lib/brotli"}}.each do |name, candidates|
-          target = File.join(dir, "lib", name)
-          next if File.exists?(target)
-          candidate = candidates.find { |c| File.exists?(File.join(repo_root, c)) } || next
-          # The symlink lives inside lib/, one level deeper than the app root.
-          link_target = link_to.call(candidate)
-          puts "      symlink lib/#{name} -> #{link_target}"
-          File.symlink(link_target, target)
-        end
 
         write(dir, "shard.yml", shard_yml)
         write(dir, "src/app.cr", app_cr)
@@ -106,10 +60,23 @@ module CRails
         write(dir, "bin/crails", bin_crails(exe))
         File.chmod(File.join(dir, "bin/crails"), 0o755)
 
+        # Like `rails new` runs bundle install, `crails new` resolves the
+        # framework shards from GitHub into the app's lib/. --skip-install
+        # leaves that to the user.
+        installed = false
+        unless @skip_install
+          puts "      install  shards install"
+          installed = Process.run("shards", ["install"], chdir: dir).success?
+          unless installed
+            puts "WARNING: `shards install` failed — run it manually inside #{@path}"
+          end
+        end
+
         puts
         puts "CRails #{CRails::VERSION} app created at #{dir}"
         puts "Next steps:"
         puts "  cd #{@path}"
+        puts "  shards install" if @skip_install || !installed
         puts "  bin/crails server"
         puts "  curl http://localhost:3000/"
       end
@@ -122,12 +89,16 @@ module CRails
       # --- templates ---
 
       private def shard_yml : String
+        deps = AppGlue.framework_dep_yaml({"railties_cr", "active_record_cr"})
         <<-YAML
-        # Framework shards come from lib/ symlinks (see bin/crails);
-        # add your own dependencies here.
+        # Framework shards resolve from GitHub via `shards install`
+        # (`crails new` runs it); add your own dependencies below,
+        # like a Gemfile.
         name: #{@name}
         version: 0.1.0
         crystal: ">= 1.21.0"
+        dependencies:
+        #{deps}
         YAML
       end
 

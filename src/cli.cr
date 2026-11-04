@@ -42,7 +42,7 @@ module CRails
 
     def self.run(argv : Array(String)) : Nil
       case argv[0]? || "help"
-      when "new"       then Generators::App.run(argv[1]? || abort("Usage: crails new APP_PATH"))
+      when "new"       then Generators::App.run(argv[1..])
       when "server", "s" then Server.run(argv[1..])
       when "console", "c" then Console.run(argv[1..])
       when "routes"    then Build.ensure_app; Build.build_if_needed(force: argv.includes?("--build")); run_app(["routes"])

@@ -140,16 +140,77 @@ module CRails
       end
 
       # Framework shards used by the leaf generators (job/channel/mailbox/
-      # mailer): symlink into lib/ (dev monorepo mode, like `crails new`
-      # and `crails generate bot` do) and add the require to src/app.cr.
-      # Values carry their transitive monorepo deps (mailbox needs
-      # active_storage at compile time).
+      # mailer): added to the app's shard.yml as GitHub deps and resolved
+      # by `shards install`, plus the require in src/app.cr. Values carry
+      # transitive framework deps (mailbox compiles active_storage).
       SHARDS = {
-        "active_job_cr"     => {"active_job.cr"},
-        "action_cable_cr"   => {"action_cable.cr"},
-        "action_mailer_cr"  => {"action_mailer.cr"},
-        "action_mailbox_cr" => {"action_mailbox.cr", "active_storage.cr"},
+        "active_job_cr"     => {"active_job_cr"},
+        "action_cable_cr"   => {"action_cable_cr"},
+        "action_mailer_cr"  => {"action_mailer_cr"},
+        "action_mailbox_cr" => {"action_mailbox_cr", "active_storage_cr"},
       }
+
+      # The framework shards published on GitHub (the Gemfile analog):
+      # generated apps are standalone — dependencies resolve from tags
+      # via `shards install`, exactly like `bundle install` in Rails.
+      # Mirrors the distribution shard.yml at the crails repo root; bump
+      # the constraints here when releasing new framework tags.
+      FRAMEWORK_DEPS = {
+        "railties_cr"       => {"OrelSokolov/railties.cr",       "~> 0.1.19"},
+        "active_record_cr"  => {"OrelSokolov/active_record.cr",  "~> 0.1.0"},
+        "active_job_cr"     => {"OrelSokolov/active_job.cr",     "~> 0.1.1"},
+        "action_cable_cr"   => {"OrelSokolov/action_cable.cr",   "~> 0.1.6"},
+        "action_mailer_cr"  => {"OrelSokolov/action_mailer.cr",  "~> 0.1.0"},
+        "action_mailbox_cr" => {"OrelSokolov/action_mailbox.cr", "~> 0.1.0"},
+        "active_storage_cr" => {"OrelSokolov/active_storage.cr", "~> 0.1.5"},
+        "action_bot_cr"     => {"OrelSokolov/action_bot.cr",     "~> 0.1.0"},
+      }
+
+      # YAML entries (two-space indented) for a set of framework deps —
+      # used by the shard.yml templates the generators write.
+      def self.framework_dep_yaml(shards : Enumerable(String)) : String
+        shards.map { |s|
+          github, version = FRAMEWORK_DEPS[s]
+          %(  #{s}:\n    github: #{github}\n    version: #{version})
+        }.join('\n')
+      end
+
+      # Add a framework shard to ./shard.yml (no-op when already present
+      # or the file is missing — barebones app skeletons). Returns true
+      # when the file changed.
+      def self.add_dependency(shard : String) : Bool
+        github, version = FRAMEWORK_DEPS[shard]? ||
+          abort("ERROR: unknown framework shard #{shard}")
+        return false unless File.exists?("shard.yml")
+        src = File.read("shard.yml")
+        return false if src.lines.any? { |l| l == "  #{shard}:" }
+
+        entry = %(  #{shard}:\n    github: #{github}\n    version: #{version})
+        lines = src.lines(chomp: true)
+        if idx = lines.index { |l| l == "dependencies:" }
+          # Insert at the end of the dependencies block: right before
+          # the next top-level key (or EOF).
+          insert_at = ((idx + 1)...lines.size).each
+            .find { |i| !lines[i].blank? && !lines[i].starts_with?(' ') } ||
+            lines.size
+          lines.insert(insert_at, entry)
+        else
+          lines << "" << "dependencies:" << entry
+        end
+        File.write("shard.yml", lines.join('\n') + "\n")
+        true
+      end
+
+      # `shards install` — the bundle-install analog; generators run it
+      # after touching shard.yml. A failure is a warning, not an abort:
+      # the generated files are in place, the user can re-run manually.
+      def self.install_shards : Nil
+        status = Process.run("shards", ["install"])
+        unless status.success?
+          STDERR.puts "WARNING: `shards install` failed (exit #{status.exit_code}) — " \
+                      "run it manually inside the app"
+        end
+      end
 
       # Extra glue beyond the bare require: the mailers previews UI
       # (/rails/mailers, the analog of ActionMailer::Railtie's routes —
@@ -162,52 +223,16 @@ require "../spec/mailers/previews/**"
 CRails.dev_endpoints["/rails/mailers"] = ->(ctx : HTTP::Server::Context) { ActionMailer::PreviewServer.serve?(ctx) }),
       }
 
-      # Monorepo checkout root, located from the working directory: walk
-      # up until a railties.cr shard appears. The binary's own location
-      # (railties.cr/bin, ./.carat/bin, ~/.carat/bin) says nothing about
-      # the checkout — a carat-installed crails carries no checkout around
-      # the binary, but carat stores the WHOLE monorepo per version in
-      # its store, so fall back to the installed copy: `crails new` then
-      # works from any directory.
-      def self.repo_root : String?
-        dir = Dir.current
-        loop do
-          return dir if File.exists?(File.join(dir, "railties.cr", "shard.yml"))
-          parent = File.dirname(dir)
-          break if parent == dir
-          dir = parent
-        end
-        # NB: Crystal's File.expand_path does NOT expand "~" (unlike Ruby) —
-        # build the carat home from $HOME, the way carat itself does.
-        carat_home = ENV["CARAT_HOME"]? ||
-                     (ENV["HOME"]?.try { |h| File.join(h, ".carat") })
-        if carat_home
-          pointer = File.join(carat_home, "shards", "crails", "current")
-          if File.exists?(pointer)
-            stored = File.join(carat_home, "shards", "crails", File.read(pointer).strip)
-            return stored if File.exists?(File.join(stored, "railties.cr", "shard.yml"))
-          end
-        end
-        nil
-      end
-
       def self.ensure_shard(gen : Base, shard : String) : Nil
         return unless deps = SHARDS[shard]?
 
-        root = repo_root
-        if root
-          deps.each do |dep|
-            name = dep.chomp(".cr") + "_cr"
-            link = File.join("lib", name)
-            next if File.exists?(link)
-            # Dev checkout: the framework shard's sibling dir; carat store:
-            # the root lib/ resolved by the crails shard's prebuild.
-            dep_target = {File.join(root, dep), File.join(root, "lib", name)}
-                           .find { |c| File.exists?(c) }
-            next unless dep_target
-            FileUtils.mkdir_p("lib")
-            gen.say("symlink", "lib/#{name}")
-            File.symlink(dep_target, link) unless gen.pretend?
+        # Framework shards land in the app's shard.yml as GitHub deps
+        # and resolve via shards install — the app stays standalone.
+        if deps.any? { |dep| add_dependency(dep) }
+          gen.say("patch", "shard.yml")
+          unless gen.pretend?
+            gen.say("run", "shards install")
+            install_shards
           end
         end
 
@@ -222,7 +247,7 @@ CRails.dev_endpoints["/rails/mailers"] = ->(ctx : HTTP::Server::Context) { Actio
         gen.say("patch", path)
         File.write(path, src) unless gen.pretend?
 
-        ensure_active_storage_config(gen) if deps.includes?("active_storage.cr")
+        ensure_active_storage_config(gen) if deps.includes?("active_storage_cr")
       end
 
       # Применяет config.active_storage.variant_processor приложения к
