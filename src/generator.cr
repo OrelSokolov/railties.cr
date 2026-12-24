@@ -190,25 +190,28 @@ module CRails
       # Flat sections (no YAML anchors): establish_connection_from_yaml
       # reads adapter/host/port/username/password/database per env.
       # DATABASE_URL env var overrides this file when set (like Rails).
+      # No `host:` on purpose: libpq then picks the platform's default
+      # unix socket directory (/var/run/postgresql on Debian/Ubuntu,
+      # /tmp on Homebrew macOS; PGHOST overrides), so the same config
+      # works everywhere. An explicit host starting with "/" is a unix
+      # socket directory, a hostname turns on TCP.
       private def database_yml : String
         <<-YAML
         # Picked up automatically by `crails console` (DATABASE_URL
-        # overrides). host starting with "/" is a unix socket directory.
+        # overrides). No host: libpq default socket dir (PGHOST wins).
+        # host starting with "/" is a unix socket directory.
         development:
           adapter: postgresql
-          host: /var/run/postgresql
           username: root
           database: #{@name}_development
 
         test:
           adapter: postgresql
-          host: /var/run/postgresql
           username: root
           database: #{@name}_test
 
         production:
           adapter: postgresql
-          host: /var/run/postgresql
           username: root
           database: #{@name}_production
           # for TCP + password deployments set host: db.example.com,
