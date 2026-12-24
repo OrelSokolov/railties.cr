@@ -24,8 +24,6 @@ module CRails
         dir = File.expand_path(@path)
         abort "ERROR: #{dir} already exists" if File.exists?(dir)
 
-        exe = Process.executable_path || abort("ERROR: cannot locate the crails binary")
-
         puts "      create  #{@path}"
         dirs = [
           "src", "config/environments", "config/initializers", "app/controllers", "app/models",
@@ -57,7 +55,7 @@ module CRails
         write(dir, "Procfile", procfile)
         write_master_key_and_credentials(dir)
         write(dir, "README.md", readme)
-        write(dir, "bin/crails", bin_crails(exe))
+        write(dir, "bin/crails", bin_crails)
         File.chmod(File.join(dir, "bin/crails"), 0o755)
 
         # Like `rails new` runs bundle install, `crails new` resolves the
@@ -511,11 +509,25 @@ module CRails
         MD
       end
 
-      private def bin_crails(exe : String) : String
+      # No absolute paths in the wrapper: the checkout location and the
+      # machine must not matter. Resolution order: $CRAILS_BIN, a monorepo
+      # checkout found by walking up from the app (bin/crails at the repo
+      # root), then PATH.
+      private def bin_crails : String
         <<-SH
         #!/bin/sh
-        # CRails dev CLI wrapper (generated; points at the crails binary).
-        exec "#{exe}" "$@"
+        # CRails dev CLI wrapper (generated). Locates the crails binary
+        # without hardcoded paths: $CRAILS_BIN, else walk up to a monorepo
+        # checkout with bin/crails at its root, else PATH.
+        if [ -n "\${CRAILS_BIN:-}" ]; then
+          exec "$CRAILS_BIN" "$@"
+        fi
+        dir="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+        while [ "$dir" != "/" ]; do
+          [ -x "$dir/bin/crails" ] && exec "$dir/bin/crails" "$@"
+          dir="$(dirname "$dir")"
+        done
+        exec crails "$@"
         SH
       end
     end
