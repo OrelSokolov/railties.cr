@@ -1,5 +1,5 @@
 name: railties_cr
-version: 0.1.21
+version: 0.1.22
 crystal: ">= 1.21.0"
 dependencies:
   attr_reader_cr:

@@ -11,10 +11,24 @@
 module CRails
   module PropshaftHelper
     # Оверрайд ActionView::Helpers::AssetTagHelper#compute_asset_path.
-    # Блок (dir-конвенция "stylesheets/<s>.css" без пайплайна)
-    # игнорируется — как в Rails с propshaft резолв идёт по load path.
-    def compute_asset_path(source : String) : String
-      CRails.application.assets.resolver.resolve(source) ||
+    #
+    # NB: сигнатура обязана принимать блок (&block). stylesheet_link_tag
+    # вызывает compute_asset_path С блоком (dir-конвенция
+    # "stylesheets/<s>.css"), а Crystal при вызове с блоком предпочитает
+    # перегрузку, умеющую блок принять. Блочная версия из AssetTagHelper
+    # без этого выигрывает разрешение перегрузок у любой безблочной
+    # перегрузки здесь, и весь этот хелпер молча затеняется: href
+    # уезжает в /stylesheets/<s>.css, который никто не раздаёт
+    # (propshaft монтируется на /assets/*) → 404 text/html → браузер
+    # отбрасывает CSS.
+    #
+    # Расширение: хелперы передают логическое имя без расширения
+    # ("application"), а resolver.resolve ищет по полному logical path
+    # ("application.css"). Для безрасширных имён логический путь
+    # выводится из фолбэк-блока (File.basename от "stylesheets/x.css").
+    def compute_asset_path(source : String, & : String -> String) : String
+      logical = source.includes?(".") ? source : File.basename(yield source)
+      CRails.application.assets.resolver.resolve(logical) ||
         raise(Propshaft::MissingAssetError.new(source))
     end
 
