@@ -129,7 +129,7 @@ module CRails
         db:drop        Drop the database (sqlite file / DROP DATABASE)
         db:migrate     Run pending migrations (db/migrate/*.cr)
         db:rollback    Roll back the last migration (STEP=n)
-        db:schema:dump Refresh db/schema.cr + db/schema.yml
+        db:schema:dump Refresh db/schema.cr
         db:schema:load Recreate the database from db/schema.cr
         assets:precompile  Compile assets into public/assets (digest names,
                            .manifest.json, .gz/.br); assets:clean|clobber|reveal

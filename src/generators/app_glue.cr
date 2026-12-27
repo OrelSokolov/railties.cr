@@ -45,7 +45,7 @@ module CRails
       end
 
       # CRails deviation standing in for `rails active_storage:install`:
-      # model codegen reads db/schema.yml of the app, so a mailbox app
+      # model codegen reads db/schema.cr of the app, so a mailbox app
       # (which compiles active_storage) needs the two framework tables.
       # Idempotent: skipped when an install migration already exists.
       def self.ensure_active_storage_tables(gen : Base) : Nil
@@ -156,8 +156,8 @@ module CRails
       # Mirrors the distribution shard.yml at the crails repo root; bump
       # the constraints here when releasing new framework tags.
       FRAMEWORK_DEPS = {
-        "railties_cr"       => {"OrelSokolov/railties.cr",       "~> 0.1.19"},
-        "active_record_cr"  => {"OrelSokolov/active_record.cr",  "~> 0.1.0"},
+        "railties_cr"       => {"OrelSokolov/railties.cr",       "~> 0.2.0"},
+        "active_record_cr"  => {"OrelSokolov/active_record.cr",  "~> 0.2.0"},
         "active_job_cr"     => {"OrelSokolov/active_job.cr",     "~> 0.1.1"},
         "action_cable_cr"   => {"OrelSokolov/action_cable.cr",   "~> 0.1.6"},
         "action_mailer_cr"  => {"OrelSokolov/action_mailer.cr",  "~> 0.1.0"},

@@ -584,4 +584,4 @@ end
 #   application_cable require (glob order)
 # - migration versions are monotonic within a second (migrator orders
 #   strictly by version); mailbox apps get an active_storage install
-#   migration (model codegen reads the app's db/schema.yml)
+#   migration (model codegen reads the app's db/schema.cr)

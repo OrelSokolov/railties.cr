@@ -4,9 +4,10 @@
 # runner (tmp/db_runner.cr) that requires every db/migrate/*.cr explicitly,
 # then compile & run it via `crystal run`. The runner connects through
 # DATABASE_URL / config/database.yml (same rules as the app), runs the
-# Migrator, and refreshes db/schema.cr (the Rails schema.rb analog, dumped
-# 1:1) plus db/schema.yml (the model-codegen fallback) — matching the Rails
-# dev loop (`crails db:migrate && crails watch`).
+# Migrator, and refreshes db/schema.cr (the Rails schema.rb analog — the
+# single source of truth: schema:load round-trips it, the model codegen
+# reads it) — matching the Rails dev loop (`crails db:migrate && crails
+# watch`).
 
 module CRails
   module CLI
@@ -49,9 +50,9 @@ module CRails
           Tasks:
             create        Create the database (sqlite: touch the file; postgres: CREATE DATABASE)
             drop          Drop the database (sqlite: delete the file; postgres: DROP DATABASE)
-            migrate       Run pending migrations in db/migrate/ (dumps db/schema.cr + db/schema.yml after)
+            migrate       Run pending migrations in db/migrate/ (dumps db/schema.cr after)
             rollback      Roll back the last migration (STEP=n for n migrations)
-            schema:dump   Refresh db/schema.cr and db/schema.yml from the database
+            schema:dump   Refresh db/schema.cr from the database
             schema:load   Recreate the database from db/schema.cr (no migrations run)
         TEXT
       end
@@ -92,16 +93,11 @@ module CRails
           ActiveRecord::Migrator.new(direction, migrations.map(&.[1]), step).migrate
         CODE
         dump_block = dump ? <<-CODE : ""
-          if ActiveRecord::Base.sqlite?
-            # schema.cr (Rails schema.rb syntax) is the migration round-trip
-            # format and PostgreSQL-only; SQLite dumps just the codegen input.
-            puts "sqlite: skipping db/schema.cr (not a migration source); dumping db/schema.yml"
-          else
-            n = ActiveRecord::SchemaDumper.dump_cr_to_file("db/schema.cr")
-            puts "dumped \#{n} tables -> db/schema.cr"
-          end
-          ActiveRecord::SchemaDumper.dump_to_file("db/schema.yml")
-          puts "dumped db/schema.yml (model codegen input)"
+          # db/schema.cr is the single source of truth: PostgreSQL dumps it
+          # byte-exact against the Rails 8.1 schema.rb oracle, SQLite emits
+          # the same DSL from PRAGMA introspection (active_record.cr 0.2+).
+          n = ActiveRecord::SchemaDumper.dump_cr_to_file("db/schema.cr")
+          puts "dumped \#{n} tables -> db/schema.cr"
         CODE
 
         code = <<-CODE

@@ -264,7 +264,7 @@ module CRails
       private def application_record_cr : String
         <<-CODE
         # Base class for models, like Rails' ApplicationRecord.
-        # Attributes are generated from db/schema.yml at compile time
+        # Attributes are generated from db/schema.cr at compile time
         # (`crails new` leaves it absent; dump one with ar_schema_dump).
         abstract class ApplicationRecord < ActiveRecord::Base
         end
@@ -500,7 +500,7 @@ module CRails
         bin/crails watch      # rebuild on change (dev loop)
         ```
 
-        Console queries (models in app/models, schema in db/schema.yml):
+        Console queries (models in app/models, schema in db/schema.cr):
         the connection is picked up automatically from
         config/database.yml (DATABASE_URL overrides it if set).
 
