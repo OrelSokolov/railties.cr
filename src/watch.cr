@@ -192,7 +192,11 @@ module CRails
         private def trap_signals : Nil
           Signal::INT.trap { shutdown }
           Signal::TERM.trap { shutdown }
+          {% if flag?(:unix) %}
+            # SIGQUIT is POSIX-only: the win32 Signal module has no QUIT
+            # constant, and trapping it broke the CLI compile on Windows.
           Signal::QUIT.trap { shutdown }
+          {% end %}
         end
 
         private def shutdown : Nil
