@@ -28,6 +28,16 @@
 # through their real checkouts (inotify does not follow symlinks).
 # Events are only a HINT — every gate and re-check re-stats the
 # world, so a lost or overflowed event queue cannot desync the loop.
+#
+# Events are also an INCOMPLETE wake-up. kqueue (macOS) reports an
+# existing file's content write only through the file's own vnode
+# watch, and only files born under the watch have one — an in-place
+# edit (same inode: several editor save modes, `cat >`, generators)
+# of a pre-existing file changes neither the directory entry nor a
+# watched vnode and produces NO event at all. The loop therefore
+# wakes itself too: a RESYNC heartbeat re-stats the world, so the
+# loop converges on what the filesystem says even when the event
+# stream stays silent.
 
 require "project_watch"
 require "./app_binary"
@@ -49,12 +59,18 @@ module CRails
         # name, visible in `ps`), bin/app as the fallback.
         QUIET      = 500.milliseconds # ProjectWatch batch window
         BOOT_GRACE = 3.seconds        # a boot crash must surface here
+        RESYNC     = 2.seconds        # heartbeat: re-stat with no events
 
         @app_args = ["serve"]
         @release = false
         @roots = [] of String # app root + extra watch roots
         @server : Process?
         @watcher : ProjectWatch::Watcher?
+        # Everything that feeds the RUNNING process is measured from
+        # this moment: the binary (sources) and propshaft's boot-time
+        # asset snapshot (assets). Set by start_server on every start,
+        # so asset-only restarts re-arm the measurement too.
+        @booted_at = Time.unix(0)
 
         def run(args : Array(String)) : Nil
           port : String? = nil
@@ -95,12 +111,36 @@ module CRails
           end
 
           loop do
-            batch = batches.receive?
-            break unless batch
-            next unless batch.overflow? || relevant?(batch)
-            # The authoritative gate: events woke us, stat decides.
-            next unless ChangesChecker.changed?
+            batch : ProjectWatch::Batch? = nil
+            select
+            when batch = batches.receive?
+              # Event wake-up.
+            when timeout(RESYNC)
+              # Heartbeat: no event arrived — stat decides anyway
+              # (kqueue cannot see an in-place edit of a pre-existing
+              # file; the heartbeat closes that hole).
+            end
+            break if batches.closed? && batch.nil?
+            next unless batch.nil? || batch.overflow? || relevant?(batch)
+            act_if_stale
+          end
+        end
+
+        # --- the wake-up ----------------------------------------------------
+
+        # Stat decides what the wake meant: sources feed the binary —
+        # rebuild + commit; assets are consumed by the RUNNING server
+        # only through propshaft's boot-time snapshot — restart, no
+        # rebuild (a rebuild would produce a byte-identical binary and
+        # cost a full compile for a CSS tweak).
+        private def act_if_stale : Nil
+          boot = @booted_at
+          if ChangesChecker.changed_since?(boot)
             rebuild_cycle
+          elsif ChangesChecker.assets_changed_since?(boot)
+            puts "==> assets changed — restarting #{AppBinary.path}"
+            stop_server
+            @server = start_server
           end
         end
 
@@ -172,7 +212,11 @@ module CRails
         # --- server lifecycle --------------------------------------------
 
         private def start_server : Process?
-          Process.new(AppBinary.path, @app_args, output: STDOUT, error: STDERR)
+          proc = Process.new(AppBinary.path, @app_args, output: STDOUT, error: STDERR)
+          # From this moment the running process owns the binary and
+          # propshaft's asset snapshot — stale-checks measure against it.
+          @booted_at = Time.local
+          proc
         rescue e : Exception
           puts "    failed to start #{AppBinary.path}: #{e.message}"
           nil
@@ -207,13 +251,14 @@ module CRails
 
         # --- event classification ----------------------------------------
 
-        # Whether a batch touches anything that feeds the binary.
-        # Parity with ChangesChecker::SOURCE_GLOBS (both the gate and
-        # the commit re-check stat exactly these trees): app/config/
-        # src code and the shard manifests.
+        # Whether a batch touches anything the running process consumes:
+        # sources that feed the binary (ChangesChecker::SOURCE_GLOBS —
+        # the same trees the gate and the commit re-check stat) plus
+        # assets, which the running server consumes through its boot
+        # snapshot (ChangesChecker::ASSET_GLOBS).
         private def relevant?(batch : ProjectWatch::Batch) : Bool
           batch.paths.any? do |path|
-            rel_to_roots(path).try { |rel| source?(rel) }
+            rel_to_roots(path).try { |rel| consumed?(rel) }
           end
         end
 
@@ -225,8 +270,10 @@ module CRails
           nil
         end
 
-        private def source?(rel : String) : Bool
+        private def consumed?(rel : String) : Bool
           return true if {"shard.yml", "shard.lock"}.includes?(rel)
+          return true if rel.starts_with?("app/assets/") &&
+                         (rel.ends_with?(".css") || rel.ends_with?(".js"))
           {"src", "config", "app"}.any? { |dir| rel.starts_with?("#{dir}/") } &&
             (rel.ends_with?(".cr") || rel.ends_with?(".erb"))
         end

@@ -27,6 +27,24 @@ module CRails
         lib_changed?(since, "lib", Set(String).new)
       end
 
+      # Assets do not feed the binary — the compiler never reads
+      # app/assets — but the RUNNING server snapshots the load path at
+      # boot (Propshaft::LoadPath memoizes assets_by_path), so an asset
+      # edited after boot never reaches it. Deliberately out of
+      # SOURCE_GLOBS: `crails server`/`routes` measure binary staleness,
+      # and an asset tweak must not schedule a pointless rebuild.
+      ASSET_GLOBS = ["app/assets/**/*"]
+
+      # Any asset file newer than *since*? The watch loop restarts (no
+      # rebuild) on these; hidden files follow propshaft (never served).
+      def self.assets_changed_since?(since : Time) : Bool
+        Dir.glob(ASSET_GLOBS).each do |file|
+          next if Dir.exists?(file)
+          return true if File.info(file).modification_time > since
+        end
+        false
+      end
+
       # lib/ in dev apps is a set of symlinked shards (monorepo layout)
       # whose own lib/ symlinks point back at each other — plain
       # Dir.glob(follow_symlinks: true) loops on those, so walk manually
