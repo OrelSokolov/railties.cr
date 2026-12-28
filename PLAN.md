@@ -62,6 +62,11 @@
   `crails about`, `crails version`
 - `crails generate/destroy g` — `model controller scaffold migration
   mailer job channel mailbox helper` (+ `config.generators` шаблоны)
+- `crails annotate` **✅ сделано (2026-12-28)** — аналог гема annotate:
+  блок `# == Schema Information` (колонки/дефолты/индексы) в шапке каждой
+  модели app/models/ из db/schema.cr; повторный запуск обновляет блок
+  на месте. Табличные имена — как в кодегене (`set_table_name`,
+  underscore+pluralize последнего сегмента, STI один уровень)
 - `crails db:create/migrate/rollback/prepare/seed/schema:load/version/
   migrate:status/reset/system:change` (через active_record.cr)
 - `crails credentials:edit/show`, `crails encrypted:edit/show`,

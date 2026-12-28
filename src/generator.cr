@@ -498,6 +498,7 @@ module CRails
         bin/crails console    # rails console analog (loads app + DB, icr.cr)
         bin/crails routes     # list routes
         bin/crails watch      # rebuild on change (dev loop)
+        bin/crails annotate   # write schema comments into app/models
         ```
 
         Console queries (models in app/models, schema in db/schema.cr):

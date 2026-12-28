@@ -54,6 +54,7 @@ module CRails
       when "supervise" then Build.ensure_app; Build.build_if_needed; Supervisor.run(argv[1..])
       when "db", .starts_with?("db:") then DB.run(argv)
       when "assets", .starts_with?("assets:") then Assets.run(argv)
+      when "annotate"  then Annotate.run(argv[1..])
       when "deploy"    then Deploy.run(argv[1..])
       when "generate", "g" then generate_cmd(argv[1..], :invoke)
       when "destroy", "d"  then generate_cmd(argv[1..], :revoke)
@@ -137,6 +138,8 @@ module CRails
                            (custom config.assets.paths visible)
         generate, g  Generate code: model controller scaffold migration mailer
                      job channel mailbox helper bot (`crails g` lists them)
+        annotate     Refresh the `# == Schema Information` comment block
+                     in app/models/ from db/schema.cr (annotate-gem analog)
         destroy, d   Undo a generator (`crails destroy model Post`)
         bot:poll     Build the app and run its bot poller role
                        (crails bot:poll telegram)
@@ -180,5 +183,6 @@ require "./supervisor"
 require "./console_cmd"
 require "./db_tasks"
 require "./assets_tasks"
+require "./annotate"
 require "./deploy"
 require "./agent_tasks"
