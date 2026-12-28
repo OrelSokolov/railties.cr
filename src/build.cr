@@ -1,3 +1,4 @@
+require "./app_binary"
 require "./changes_checker"
 
 module CRails
@@ -13,11 +14,13 @@ module CRails
         end
       end
 
-      # Builds bin/app. Returns true on success.
+      # Builds the app binary (bin/<app name>, see AppBinary). Returns
+      # true on success.
       def self.build(release : Bool = false) : Bool
-        args = ["build", "src/app.cr", "-o", "bin/app"]
+        bin = AppBinary.path
+        args = ["build", "src/app.cr", "-o", bin]
         args << "--release" if release
-        puts "==> crystal build src/app.cr -o bin/app#{" --release" if release}"
+        puts "==> crystal build src/app.cr -o #{bin}#{" --release" if release}"
         started = Time.instant
         ok = system("crystal", args)
         if ok
@@ -27,7 +30,7 @@ module CRails
         ok
       end
 
-      # Builds bin/app only when app sources or dependencies changed since
+      # Builds the app binary only when app sources or dependencies changed since
       # the last build (see ChangesChecker). Returns true when the binary
       # is already up to date. `force` rebuilds unconditionally (--build).
       def self.build_if_needed(release : Bool = false, force : Bool = false) : Bool

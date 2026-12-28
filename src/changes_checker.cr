@@ -1,14 +1,16 @@
+require "./app_binary"
+
 module CRails
   module CLI
-    # Fast staleness check: is bin/app older than any app source or
-    # dependency file? Pure stat (mtime) over the source trees — no
-    # compilation. Lets `crails server`/`routes`/... skip redundant
-    # rebuilds; pass --build to force one.
+    # Fast staleness check: is the app binary (bin/<app name>) older than
+    # any app source or dependency file? Pure stat (mtime) over the source
+    # trees — no compilation. Lets `crails server`/`routes`/... skip
+    # redundant rebuilds; pass --build to force one.
     module ChangesChecker
       SOURCE_GLOBS = ["src/**/*.cr", "config/**/*.cr", "app/**/*.cr",
                       "app/**/*.erb", "shard.yml", "shard.lock"]
 
-      def self.changed?(bin : String = "bin/app") : Bool
+      def self.changed?(bin : String = AppBinary.path) : Bool
         return true unless File.exists?(bin)
         changed_since?(File.info(bin).modification_time)
       end

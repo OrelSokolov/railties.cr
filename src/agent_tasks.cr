@@ -1,4 +1,5 @@
 require "file_utils"
+require "./app_binary"
 
 module CRails
   module Agent
@@ -97,11 +98,11 @@ module CRails
     end
 
     # `crails bot:poll [platform]` — build the app and run its poller
-    # role (bots are compiled into bin/app).
+    # role (bots are compiled into the app binary).
     def self.poll(argv : Array(String)) : Nil
       CLI::Build.ensure_app
       CLI::Build.build
-      Process.exec("bin/app", ["bot:poll"] + argv)
+      Process.exec(CRails::CLI::AppBinary.path, ["bot:poll"] + argv)
     end
 
     private def self.patch(path : String, &) : Nil
@@ -135,7 +136,7 @@ module CRails
         end
       end
 
-      # Wire `bin/app bot:poll #{platform}` (CRails boot glue; railties
+      # Wire the app binary's `bot:poll` role (CRails boot glue; railties
       # itself stays free of an action_bot dependency).
       CRails.application.bot_poller = ->(platform : String) do
         ActionBot::Poller.for(platform).run

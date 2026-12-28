@@ -147,12 +147,14 @@ module CRails
 
       # Procfile — роли процессов (crails supervise / foreman-совместимый).
       # worker/scheduler — хуки CRails.application.worker/scheduler;
-      # роли, не скомпилированные в bin/app, supervise просто отключает.
+      # роли, не скомпилированные в бинарник приложения, supervise
+      # просто отключает. Бинарник = bin/<имя приложения> (AppBinary),
+      # процесс в ps виден по имени приложения.
       private def procfile : String
         <<-TEXT
-        web: bin/app serve
-        worker: bin/app worker
-        scheduler: bin/app scheduler
+        web: bin/#{@name} serve
+        worker: bin/#{@name} worker
+        scheduler: bin/#{@name} scheduler
         TEXT
       end
 
@@ -455,9 +457,10 @@ module CRails
       private def gitignore : String
         <<-TEXT
         /lib/
-        /bin/app
-        /bin/.app.next
-        /bin/.app.lkg
+        /bin/#{@name}
+        /bin/.#{@name}.next
+        /bin/.#{@name}.lkg
+        /bin/*.dwarf
         /.shards/
         /config/master.key
         TEXT

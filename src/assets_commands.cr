@@ -1,6 +1,6 @@
 # Выполнение `assets:TASK` поверх готовой Propshaft::Assembly.
 # Вызывается из двух мест:
-# - Application#boot (`bin/app assets:*`) — окружение приложения:
+# - Application#boot (`bin/<app> assets:*`) — окружение приложения:
 #   кастомный config.assets.paths виден (паритет с rake-тасками
 #   propshaft, грузящими environment);
 # - CLI `crails assets:*` в bare-FS режиме (нет исходников
@@ -68,7 +68,7 @@ module CRails
 
     private def self.help : Nil
       puts <<-TEXT
-        Usage: bin/app assets:TASK   (from an app root: crails assets:TASK)
+        Usage: bin/<app name> assets:TASK   (from an app root: crails assets:TASK)
 
         Tasks:
           precompile   Compile all assets from the load path into the output path

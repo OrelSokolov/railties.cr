@@ -2,14 +2,17 @@
 # (порты rake-тасок propshaft 1.3.2, railties/assets.rake).
 #
 # В приложении (src/app.cr + config/application.cr) таска выполняется
-# в окружении приложения — как `crails routes`: собираем bin/app и
-# передаём команду; кастомный config.assets.paths приложения виден
+# в окружении приложения — как `crails routes`: собираем бинарник
+# приложения (bin/<app name>) и передаём команду; кастомный
+# config.assets.paths приложения виден
 # (Application#cmd_assets → CRails::AssetsCommands).
 #
 # Bare-FS режим (исходников приложения нет, напр. Docker-стадия):
 # бинарник crails выполняет AssetsCommands напрямую; load path —
 # только файловая система (app/assets/* + vendor) + env
 # CRAILS_ASSETS_PATHS (colon-separated).
+
+require "./app_binary"
 
 module CRails
   module CLI
@@ -25,7 +28,7 @@ module CRails
         if File.exists?("src/app.cr") && File.exists?("config/application.cr")
           Build.ensure_app
           Build.build || exit 1
-          Process.exec("bin/app", ["assets:#{task}"] + rest)
+          Process.exec(AppBinary.path, ["assets:#{task}"] + rest)
         end
 
         CRails::AssetsCommands.execute(build_assembly, task, rest)

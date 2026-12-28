@@ -4,7 +4,7 @@
 # to a temporary binary while the old process keeps serving, and the
 # swap is a commit transaction:
 #
-#   BUILD     crystal build -o bin/.app.next (the old server keeps
+#   BUILD     crystal build -o bin/.<name>.next (the old server keeps
 #             running). Edits arriving mid-build do NOT kill the
 #             compiler — killing on every mid-build edit livelocks a
 #             long Crystal build against an active editor; they
@@ -12,14 +12,14 @@
 #   RE-CHECK  a stat scan against the build's start time: the
 #             filesystem, not the event queue, is the source of
 #             truth. Changed under the compiler → chain: build again.
-#   COMMIT    rename(.app.next → bin/app) — atomic, and the running
-#             process holds the old inode (building straight to
-#             bin/app could SIGBUS it); TERM the old server and wait
-#             for the exit (the port is guaranteed free); exec the
-#             new binary.
+#   COMMIT    rename(.<name>.next → bin/<name>) — atomic, and the
+#             running process holds the old inode (building straight
+#             to the app binary could SIGBUS it); TERM the old server
+#             and wait for the exit (the port is guaranteed free); exec
+#             the new binary.
 #   VERIFY    the new server must survive BOOT_GRACE. A boot crash
 #             (compile-clean but an initializer raises) rolls back to
-#             bin/.app.lkg — the last known good binary — so one
+#             bin/.<name>.lkg — the last known good binary — so one
 #             broken iteration never kills the dev loop.
 #
 # Events come from ProjectWatch (fswatch): gitignore/hidden subtrees
@@ -30,6 +30,7 @@
 # world, so a lost or overflowed event queue cannot desync the loop.
 
 require "project_watch"
+require "./app_binary"
 require "./build"
 require "./changes_checker"
 
@@ -43,10 +44,9 @@ module CRails
       # The loop's mutable state (the running server, the watcher) —
       # a class so signal handlers can reach both.
       class Session
-        BIN      = "bin/app"
-        NEXT_BIN = "bin/.app.next"
-        LKG_BIN  = "bin/.app.lkg"
-
+        # The binary under watch and its transaction files resolve per
+        # call from AppBinary: bin/<app name> (the app's own shard.yml
+        # name, visible in `ps`), bin/app as the fallback.
         QUIET      = 500.milliseconds # ProjectWatch batch window
         BOOT_GRACE = 3.seconds        # a boot crash must surface here
 
@@ -77,8 +77,8 @@ module CRails
 
           Build.ensure_app
           # Initial build: no server is running yet, so building
-          # straight to bin/app in place is safe (the SIGBUS concern
-          # only exists while an old process maps the binary).
+          # straight to the app binary in place is safe (the SIGBUS
+          # concern only exists while an old process maps the binary).
           Build.build_if_needed(@release) || abort("ERROR: build failed")
 
           @roots = [File.expand_path(Dir.current)] + extra_roots
@@ -113,7 +113,7 @@ module CRails
         private def rebuild_cycle : Nil
           loop do
             started = Time.local
-            puts "==> building #{NEXT_BIN} (server keeps running)"
+            puts "==> building #{AppBinary.next_path} (server keeps running)"
             return unless build_next # failed: the old server keeps
             #                        serving; the next batch retries
             if ChangesChecker.changed_since?(started)
@@ -126,7 +126,7 @@ module CRails
         end
 
         private def build_next : Bool
-          args = ["build", "src/app.cr", "-o", NEXT_BIN]
+          args = ["build", "src/app.cr", "-o", AppBinary.next_path]
           args << "--release" if @release
           started = Time.instant
           ok = system("crystal", args)
@@ -135,24 +135,24 @@ module CRails
             puts "    compiled in #{elapsed}s"
           else
             puts "    build FAILED — the old server keeps running"
-            File.delete(NEXT_BIN) if File.exists?(NEXT_BIN)
+            File.delete(AppBinary.next_path) if File.exists?(AppBinary.next_path)
           end
           ok
         end
 
         # The swap: preserve the running binary as the rollback
         # target, move the new one in, restart. Only called with a
-        # finished NEXT_BIN and no build in flight.
+        # finished next-binary and no build in flight.
         private def commit : Nil
-          File.rename(BIN, LKG_BIN)
-          File.rename(NEXT_BIN, BIN)
+          File.rename(AppBinary.path, AppBinary.lkg_path)
+          File.rename(AppBinary.next_path, AppBinary.path)
           stop_server
           @server = start_server
           return if booted?
 
-          puts "    new binary failed to boot — rolling back to #{LKG_BIN}"
-          File.delete(BIN) # the broken one; NEXT_BIN is rewritten anyway
-          File.rename(LKG_BIN, BIN)
+          puts "    new binary failed to boot — rolling back to #{AppBinary.lkg_path}"
+          File.delete(AppBinary.path) # the broken one; next is rewritten anyway
+          File.rename(AppBinary.lkg_path, AppBinary.path)
           stop_server
           @server = start_server
           puts "    rollback failed — fix and save; the next build retries" unless booted?
@@ -172,9 +172,9 @@ module CRails
         # --- server lifecycle --------------------------------------------
 
         private def start_server : Process?
-          Process.new(BIN, @app_args, output: STDOUT, error: STDERR)
+          Process.new(AppBinary.path, @app_args, output: STDOUT, error: STDERR)
         rescue e : Exception
-          puts "    failed to start bin/app: #{e.message}"
+          puts "    failed to start #{AppBinary.path}: #{e.message}"
           nil
         end
 

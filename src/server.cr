@@ -1,3 +1,4 @@
+require "./app_binary"
 require "./build"
 
 module CRails
@@ -29,7 +30,7 @@ module CRails
         app_args = ["serve"]
         app_args << "-p" << port if port
         app_args << "-b" << host if host
-        Process.exec("bin/app", app_args)
+        Process.exec(AppBinary.path, app_args)
       end
     end
   end

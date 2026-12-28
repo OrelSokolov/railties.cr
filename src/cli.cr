@@ -150,10 +150,10 @@ module CRails
     end
 
     private def self.run_app(args : Array(String)) : Nil
-      Process.exec("bin/app", args)
+      Process.exec(AppBinary.path, args)
     end
 
-    # Проброс --environment/-e ENV в bin/app (гем: EnvironmentArgument;
+    # Проброс --environment/-e ENV в бинарник приложения (гем: EnvironmentArgument;
     # прочие опции CLI-оболочка не пропускает).
     private def self.credentials_args(argv : Array(String)) : Array(String)
       args = [argv[0]]
@@ -176,6 +176,7 @@ module CRails
   end
 end
 
+require "./app_binary"
 require "./build"
 require "./server"
 require "./watch"

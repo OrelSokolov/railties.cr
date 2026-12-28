@@ -420,7 +420,7 @@ module CRails
       end
     end
 
-    # --- built-in server binary commands (bin/app serve|routes|bot:poll) ---
+    # --- built-in server binary commands (bin/<app> serve|routes|bot:poll) ---
 
     def boot(argv : Array(String)) : Nil
       case argv[0]? || "serve"
@@ -466,18 +466,18 @@ module CRails
       end
     end
 
-    # `bin/app assets:*` — таска выполняется в окружении приложения:
+    # `bin/<app> assets:*` — таска выполняется в окружении приложения:
     # кастомный config.assets.paths виден (как rake assets:precompile
     # в Rails, грузящий environment; CLI-оболочка проксирует сюда).
     def cmd_assets(task : String, rest : Array(String)) : Nil
       CRails::AssetsCommands.execute(assets, task, rest)
     end
 
-    # Set by the app's app/bots/** glue (`bin/app bot:poll telegram`);
+    # Set by the app's app/bots/** glue (`bin/<app> bot:poll telegram`);
     # keeps railties free of an action_bot dependency.
     attr_accessor bot_poller : Proc(String, Nil)? = nil
 
-    # Роли процессов (bin/app worker / bin/app scheduler): хук задаётся
+    # Роли процессов (bin/<app> worker / bin/<app> scheduler): хук задаётся
     # glue-кодом приложения в src/app.cr (например, Kiq::Launcher или
     # SolidQueue-воркер) — railties не зависит от очередей.
     attr_accessor worker : Proc(Nil)? = nil

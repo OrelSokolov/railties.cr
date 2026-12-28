@@ -1,13 +1,15 @@
 # CRails::CLI::Deploy — `crails deploy user@host[:dir]` (Iteration 11).
 #
 # P0 deploy pipeline (a compiled binary makes this trivial vs Ruby):
-#   1. release build locally (bin/app)
-#   2. scp bin/app to HOST:DIR/bin/app.new
-#   3. run migrations on the host: bin/app db:migrate
+#   1. release build locally (bin/<app name>, see AppBinary)
+#   2. scp the binary to HOST:DIR/bin/<name>.new
+#   3. run migrations on the host: bin/<name> db:migrate
 #   4. zero-downtime restart: start the new binary next to the old one
 #      (CRAILS_REUSE_PORT=1), then TERM the old process (graceful drain)
 #
 # Requires ssh key auth + the host to have the same libc/architecture.
+
+require "./app_binary"
 
 module CRails
   module CLI
@@ -17,18 +19,19 @@ module CRails
         host, dir = parse_target(target)
         Build.ensure_app
         Build.build(release: true) || abort("ERROR: release build failed")
+        bin = AppBinary.path
 
         puts "==> deploy to #{host}:#{dir}"
         sh("ssh", [host, "mkdir -p #{dir}/bin #{dir}/log #{dir}/tmp/pids"])
-        sh("scp", ["bin/app", "#{host}:#{dir}/bin/app.new"])
-        sh("ssh", [host, "cd #{dir} && mv bin/app.new bin/app && chmod +x bin/app"])
+        sh("scp", [bin, "#{host}:#{dir}/#{bin}.new"])
+        sh("ssh", [host, "cd #{dir} && mv #{bin}.new #{bin} && chmod +x #{bin}"])
 
         # Migrate with the new binary before switching traffic to it.
-        sh("ssh", [host, "cd #{dir} && CRAILS_ENV=production bin/app db:migrate"])
+        sh("ssh", [host, "cd #{dir} && CRAILS_ENV=production #{bin} db:migrate"])
 
         # Zero-downtime restart: new process binds alongside (reuse_port),
         # old one gets TERM and drains in-flight requests.
-        sh("ssh", [host, restart_command(dir)])
+        sh("ssh", [host, restart_command(dir, bin)])
         puts "==> deployed: #{host}:#{dir} (CRAILS_ENV=production, port #{port})"
         puts "    health check: curl http://#{host.split('@').last}/up"
       end
@@ -49,12 +52,12 @@ module CRails
         ENV["PORT"]? || "3000"
       end
 
-      private def self.restart_command(dir : String) : String
+      private def self.restart_command(dir : String, bin : String) : String
         <<-CMD
         cd #{dir} && \
         (cat tmp/pids/app.pid 2>/dev/null | xargs -r kill -TERM || true) && \
         CRAILS_ENV=production CRAILS_REUSE_PORT=1 PORT=#{port} \
-          nohup bin/app serve -p #{port} >> log/production.log 2>&1 & \
+          nohup #{bin} serve -p #{port} >> log/production.log 2>&1 & \
         sleep 1 && echo "restarted pid $(cat tmp/pids/app.pid)"
         CMD
       end

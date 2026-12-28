@@ -17,3 +17,16 @@ OrelSokolov/crails`). В этой шарде (`railties_cr`) ключей `binar
   попадать в апстрим-шарды и обновляться через `shard.lock` здесь И в
   дистрибутиве — локальные правки в копиях `lib/` приложений в поставку
   не попадают.
+
+## Имя бинарника приложения (0.2.4)
+
+CLI собирает/запускает/доставляет бинарник приложения как
+`bin/<name>` (имя из `name:` в shard.yml приложения), а не обобщённое
+`bin/app` — процесс в ps виден под именем приложения. Единая точка
+правды — `CRails::CLI::AppBinary` (src/app_binary.cr): path /
+next_path / lkg_path (транзакции watch), фолбэк `bin/app` при
+отсутствующем/мусорном манифесте. Потребители: build/watch/server/cli
+(routes, middleware, credentials)/assets_tasks/agent_tasks/deploy +
+генератор (Procfile и .gitignore пишут `bin/<name>`; воркфлоу для
+старых приложений — поправить Procfile руками, watch пересоберёт
+бинарник под новым именем сам). Спеки — spec/app_binary_spec.cr.

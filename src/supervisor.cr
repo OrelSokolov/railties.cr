@@ -2,10 +2,11 @@
 # приложения (аналог foreman + Solid Queue supervisor в Rails 8:
 # один PID на весь процесс-лес, web/worker/scheduler стартуют из Procfile).
 #
-# Procfile (пишется `crails new`, формат foreman):
-#   web:       bin/app serve
-#   worker:    bin/app worker
-#   scheduler: bin/app scheduler
+# Procfile (пишется `crails new`, формат foreman; бинарник приложения
+# зовётся по имени приложения — см. AppBinary):
+#   web:       bin/<name> serve
+#   worker:    bin/<name> worker
+#   scheduler: bin/<name> scheduler
 #
 # Поведение:
 #   * каждая роль запускается через sh -c (output → STDOUT/STDERR);
@@ -82,7 +83,7 @@ module CRails
       # --- внутреннее -----------------------------------------------------
 
       # Умерший процесс: запомнить статус, взвести backoff/рестарт (или
-      # disable для exit 3 — роль не скомпилирована в bin/app).
+      # disable для exit 3 — роль не скомпилирована в бинарник приложения).
       private def self.monitor(role : Role) : Nil
         process = role.process
         return unless process && process.terminated?
