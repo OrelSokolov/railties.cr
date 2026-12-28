@@ -513,7 +513,13 @@ module CRails
       end
       middleware_chain # compose before listening: no first-request race
       reuse_port = ENV["CRAILS_REUSE_PORT"]? == "1"
-      address = server.bind_tcp(host, port, reuse_port: reuse_port)
+      begin
+        address = server.bind_tcp(host, port, reuse_port: reuse_port)
+      rescue e : Socket::BindError
+        # Busy port etc.: one red line instead of a raw backtrace dump.
+        STDERR.puts (e.message || "Could not bind to #{host}:#{port}").colorize.red
+        exit 1
+      end
       write_pidfile
       # Graceful shutdown: stop accepting, let in-flight requests
       # finish, exit 0. With CRAILS_REUSE_PORT=1 a replacement process
