@@ -391,7 +391,7 @@ module CRails
       end
 
       private def dispatch(context : HTTP::Server::Context, rid : String?, config : CRails::Config) : Nil
-        match = @application.routes.match(request_method(context), context.request.path)
+        match = @application.routes.match(request_method(context), context.request.path, context)
         # Dev endpoints (/rails/mailers etc., registered by framework
         # shards in CRails.dev_endpoints) — served only when the app
         # itself has no route for the path and show_previews is on

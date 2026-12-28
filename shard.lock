@@ -2,7 +2,7 @@ version: 2.0
 shards:
   action_pack_cr:
     git: https://github.com/orelsokolov/action_pack.cr.git
-    version: 0.2.10
+    version: 0.2.24
 
   action_view_cr:
     git: https://github.com/orelsokolov/action_view.cr.git
@@ -15,10 +15,6 @@ shards:
   attr_reader_cr:
     git: https://github.com/orelsokolov/attr_reader.cr.git
     version: 0.1.0
-
-  carat:
-    git: https://github.com/orelsokolov/carat.cr.git
-    version: 0.4.0
 
   db:
     git: https://github.com/crystal-lang/crystal-db.git

@@ -66,6 +66,9 @@ describe "debug exceptions pages (rails 8.1 dev oracle)" do
     body.should contain "#{__DIR__}/debug_exceptions_spec.cr:"
     # Search filter input present
     body.should contain %(type="search")
+    # Таблица маршрутов — в скролл-обёртке: nowrap-колонки (Path,
+    # Source Location) не растягивают страницу за пределы вьюпорта.
+    body.should contain %(<div class="tscroll"><table id="croutes">)
   end
 
   it "internal error page: exception, params, request body" do
@@ -89,6 +92,8 @@ describe "debug exceptions pages (rails 8.1 dev oracle)" do
     body.should contain "<code>7</code>"
     body.should contain "post[title]"
     body.should contain "T1"
+    # Parameters-таблица — в той же скролл-обёртке (длинные JSON-значения)
+    body.should contain %(<div class="tscroll"><table><tbody>)
     # Raw request body card with the form encoding
     body.should contain "Request body"
     body.should contain "post%5Btitle%5D=T1"

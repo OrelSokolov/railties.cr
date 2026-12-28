@@ -78,8 +78,11 @@ module ActionDispatch
   # controller half is CRails' own middleware chain + Dispatcher).
   class IntegrationSession
     # Nested form params: {"post" => {"title" => "T1"}} flattens to
-    # post[title]=T1 like Rails/Rack's nested param encoding.
-    alias ParamValue = String | Hash(String, ParamValue)
+    # post[title]=T1 like Rails/Rack's nested param encoding. Array
+    # leaves ({"task" => {"ids" => ["5", "7"]}}) flatten to repeated
+    # task[ids][]= keys — the parser side is __assign_form_key in
+    # action_pack_cr (Rack's trailing-[] collection).
+    alias ParamValue = String | Hash(String, ParamValue) | Array(String)
 
     attr_reader response : TestResponse?
     # Path (with query string) of the last performed request — after
@@ -253,6 +256,7 @@ module ActionDispatch
         full_key = prefix ? "#{prefix}[#{key}]" : key
         case value
         when String   then yield full_key, value
+        when Array    then value.each { |item| yield "#{full_key}[]", item }
         when Hash     then walk_params(value, full_key) { |k, v| yield k, v }
         end
       end

@@ -86,12 +86,17 @@ module CRails
                  color: #{MUTED}; margin: 0 0 10px; font-weight: 600; }
       .card h2 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
       .msg p { margin: 0; font-size: 15px; word-break: break-word; }
-      .root { color: #{MUTED}; margin: 0 0 16px; font-size: 13px; }
+      .root { color: #{MUTED}; margin: 0 0 16px; font-size: 13px;
+              word-break: break-word; }
       table { border-collapse: collapse; width: 100%; font-size: 13px; }
       th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #{BORDER};
                vertical-align: top; white-space: nowrap; }
       th { color: #{MUTED}; font-weight: 600; background: #{SOFT}; }
       tr:hover td { background: #{SOFT}; }
+      # Таблицы (маршруты, параметры): nowrap-колонки шире карточки —
+      # горизонтальный скролл внутри обёртки, страница не растягивается
+      # (тот же приём, что у pre ниже).
+      .tscroll { overflow-x: auto; }
       code { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
       td code, .msg code { background: #{SOFT}; border: 1px solid #{BORDER};
                            border-radius: 4px; padding: 1px 5px; }
@@ -124,7 +129,7 @@ module CRails
            << "var q=this.value.toLowerCase();"
         io << "document.querySelectorAll('#croutes tbody tr').forEach(function(tr){"
         io << "tr.style.display = tr.textContent.toLowerCase().indexOf(q) > -1 ? '' : 'none';})"
-        io << %("><table id="croutes"><thead><tr>) \
+        io << %("><div class="tscroll"><table id="croutes"><thead><tr>) \
            << %(<th>Helper (Path / Url)</th><th>HTTP Verb</th><th>Path</th>) \
            << %(<th>Controller#Action</th><th>Source Location</th></tr></thead><tbody>)
         routes.each do |route|
@@ -140,7 +145,7 @@ module CRails
           io << HTML.escape(route.source.not_nil!) if route.source
           io << "</td></tr>"
         end
-        io << %(</tbody></table></div>)
+        io << %(</tbody></table></div></div>)
       end
     end
 
@@ -192,12 +197,12 @@ module CRails
         if params.empty?
           io << "<p class=\"root\" style=\"margin:0\">None</p>"
         else
-          io << "<table><tbody>"
+          io << %(<div class="tscroll"><table><tbody>)
           params.each do |key, value|
             io << "<tr><td><code>" << HTML.escape(key) << "</code></td><td><code>"
             io << HTML.escape(value) << "</code></td></tr>"
           end
-          io << "</tbody></table>"
+          io << "</tbody></table></div>"
         end
         io << %(</div>)
       end
@@ -226,7 +231,7 @@ module CRails
     private def self.request_params(context : HTTP::Server::Context,
                                     app : CRails::Application?) : Array({String, String})
       params = [] of {String, String}
-      if app && (match = app.routes.match(context.request.method, context.request.path))
+      if app && (match = app.routes.match(context.request.method, context.request.path, context))
         params << {"controller", match.route.controller}
         params << {"action", match.route.action}
         match.params.each { |key, value| params << {key, value} }
