@@ -1,6 +1,7 @@
 require "attr_reader_cr"
 require "log"
 require "http"
+require "colorize"
 require "action_pack_cr"
 require "importmap_cr"
 require "propshaft_cr"
