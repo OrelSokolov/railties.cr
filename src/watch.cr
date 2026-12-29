@@ -38,11 +38,16 @@
 # wakes itself too: a RESYNC heartbeat re-stats the world, so the
 # loop converges on what the filesystem says even when the event
 # stream stays silent.
+#
+# One watcher per app (Watch::Lock): the session claims flock on
+# tmp/pids/watch.pid BEFORE the first build — a second `crails watch`
+# is refused instead of rebuilding bin/<name> under the running server.
 
 require "project_watch"
 require "./app_binary"
 require "./build"
 require "./changes_checker"
+require "./watch_lock"
 
 module CRails
   module CLI
@@ -66,6 +71,7 @@ module CRails
         @roots = [] of String # app root + extra watch roots
         @server : Process?
         @watcher : ProjectWatch::Watcher?
+        @lock : Lock? # flock on tmp/pids/watch.pid — held for the process lifetime
         # Everything that feeds the RUNNING process is measured from
         # this moment: the binary (sources) and propshaft's boot-time
         # asset snapshot (assets). Set by start_server on every start,
@@ -92,6 +98,7 @@ module CRails
           @app_args << "-b" << host if host
 
           Build.ensure_app
+          claim_lock
           # Initial build: no server is running yet, so building
           # straight to the app binary in place is safe (the SIGBUS
           # concern only exists while an old process maps the binary).
@@ -124,6 +131,21 @@ module CRails
             next unless batch.nil? || batch.overflow? || relevant?(batch)
             act_if_stale
           end
+        end
+
+        # --- single instance ------------------------------------------------
+
+        # Must run before the first build: that build goes straight to
+        # bin/<name> in place, which a second watcher must never do under
+        # a running server. A filesystem that cannot host the lock is no
+        # reason to refuse the dev loop — the guard is best-effort, like
+        # the server's own pidfile.
+        private def claim_lock : Nil
+          @lock = Lock.claim(File.join(CRails.root, "tmp", "pids", "watch.pid"))
+        rescue e : Lock::Held
+          abort "ERROR: #{e.message}"
+        rescue IO::Error
+          # read-only FS or no flock support
         end
 
         # --- the wake-up ----------------------------------------------------
