@@ -270,6 +270,12 @@ class LiveTransportController < ActionController::Base
   ensure
     response.stream.close
   end
+
+  # Обычный render в Live-контроллере (не стрим): body идёт через
+  # response.print — так работает boot-GET SSE-контроллеров приложения.
+  def render_json
+    render(json: {"ok" => JSON::Any.new(true)}.to_json)
+  end
 end
 
 LIVE_DISCONNECT = Channel({String, Int32}).new
@@ -299,6 +305,7 @@ APP_LIVE = CRails::Application.new.tap do |app|
     get "/error_before_commit", to: "live_transport#error_before_commit"
     get "/error_after_commit", to: "live_transport#error_after_commit"
     get "/infinite", to: "live_disconnect#infinite"
+    get "/render_json", to: "live_transport#render_json"
   end
 end
 
@@ -367,6 +374,44 @@ def live_decode_chunks(body : String) : Array(String)
   chunks
 end
 
+# count ответов с ОДНОГО keep-alive соединения: раскладка по границе
+# «HTTP/1.1 » в начале каждого ответа.
+def live_keepalive_requests(path : String, count : Int32 = 2,
+                            read_seconds : Float64 = 3.0) : Array(String)
+  addr = SpecLive.addr.not_nil!
+  sock = TCPSocket.new(addr.address, addr.port)
+  count.times { sock << "GET #{path} HTTP/1.1\r\nHost: localhost\r\n\r\n" }
+  data = IO::Memory.new
+  done = Channel(Nil).new(1)
+  spawn do
+    slice = Bytes.new(65_536)
+    loop do
+      n = sock.read(slice)
+      break if n == 0
+      data.write(slice[0, n])
+    end
+  rescue ex : IO::Error
+  ensure
+    done.send(nil)
+  end
+  select
+    when done.receive
+    when timeout(read_seconds.seconds)
+  end
+  sock.close
+  raw = data.to_s
+  offsets = [0]
+  offset = 0
+  while (idx = raw.index("HTTP/1.1 ", offset + 1))
+    offsets << idx
+    offset = idx
+  end
+  offsets.map_with_index do |start, i|
+    stop = i + 1 < offsets.size ? offsets[i + 1] : raw.bytesize
+    raw.byte_slice(start, stop - start)
+  end
+end
+
 describe "ActionController::Live transport (actionpack 8.1.4 oracle)" do
   it "transport_chunked_status_headers" do
     status, headers, _body = live_parse_response(live_raw_request("/chunked"))
@@ -426,5 +471,21 @@ describe "ActionController::Live transport (actionpack 8.1.4 oracle)" do
     end
     "got:#{got.bytesize > 0}|state:#{state ? state[0] : "none"}"
       .should eq LIVE_EXPECTED["transport_disconnect_cancels_action"]
+  end
+
+  # Регрессия: RequestProcessor переиспользует Response на keep-alive
+  # соединении (reset per request), и стрим прошлого Live-ответа без
+  # сброса переживал reset со stale @closed — второй Live-запрос на
+  # том же соединении отдавал пустой 200 до запуска экшена. Каждый
+  # последующий ответ обязан быть полноценным render(json:).
+  it "transport_keep_alive_resets_live_stream" do
+    responses = live_keepalive_requests("/render_json")
+    responses.size.should eq 2
+    bodies = responses.map do |raw|
+      _status, headers, body = live_parse_response(raw)
+      "#{headers["content-type"]?}:#{body}"
+    end
+    bodies[0].should contain "\"ok\":true"
+    bodies[1].should contain "\"ok\":true"
   end
 end

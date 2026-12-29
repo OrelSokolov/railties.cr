@@ -86,7 +86,8 @@ force_dynamic:, которого в 0.1.2 нет — спеки этого не 
 компилирует методы по требованию). Спеки — spec/virtual_fs_spec.cr
 (roundtrip пакер→источник, гейты, мидлварь).
 
-НЕ входит: регрессия keep-alive Live (transport_keep_alive_resets_live_
-stream, spec/live_spec.cr) — зависит от фикса в action_pack.cr, который
-пока не опубликован (лок 0.2.24 без него, спека красная); едет вместе с
-его релизом.
+Регрессия keep-alive Live (transport_keep_alive_resets_live_stream,
+spec/live_spec.cr) вошла в 0.2.13 вместе с action_pack.cr 0.2.25
+(override Response#reset — сбрасывает @live_stream; до публикации фикса
+спека против 0.2.24 была красной: второй Live-ответ на том же
+keep-alive соединении уходил пустым).
