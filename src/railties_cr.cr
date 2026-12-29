@@ -15,6 +15,7 @@ require "./secure_headers"
 require "./static"
 require "./propshaft_helper"
 require "./assets_commands"
+require "./virtual_fs"
 require "./nodelay_server"
 require "./vite_dev"
 require "./testing/integration"
@@ -339,10 +340,16 @@ module CRails
     # Static по манифесту только в prod, вне prod force_dynamic → Dynamic
     # (устаревший прекомпил-снапшот public/assets не должен затенять
     # живые ассеты — зеркальный гейт для дисковой раздачи в static.cr).
+    # Standalone-режим (вшитый VirtualFS-пак, app/assets нет) —
+    # EmbeddedAssetsAssembly: резолвер из пака (см. virtual_fs.cr).
     def assets : Propshaft::Assembly
       @assets ||= begin
         config.assets.paths = config.default_asset_paths if config.assets.paths.empty?
-        Propshaft::Assembly.new(config.assets, force_dynamic: !CRails.env.production?)
+        if (pack = CRails::VirtualFS.pack_source?) && CRails::VirtualFS.pack_active?
+          CRails::VirtualFS::EmbeddedAssetsAssembly.new(config.assets, pack)
+        else
+          Propshaft::Assembly.new(config.assets, force_dynamic: !CRails.env.production?)
+        end
       end
     end
 

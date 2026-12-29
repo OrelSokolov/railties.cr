@@ -116,6 +116,12 @@ module CRails
         entry
       end
 
+      # Standalone-режим (VirtualFS-пак, см. virtual_fs.cr): мемо на
+      # первый запрос — pack_active? зовёт Dir.exists?, дёргать его на
+      # каждый запрос дорого. nil = пак инертен (обычный dev).
+      @standalone_pack : CRails::VirtualFS::PackSource?
+      @standalone_pack_checked = false
+
       def call(context : HTTP::Server::Context) : Nil
         if {"GET", "HEAD"}.includes?(context.request.method) && attempt(context)
           return
@@ -127,6 +133,21 @@ module CRails
         path = context.request.path.chomp('/')
         return false unless cleaned = clean_path(path)
         accept_encoding = context.request.headers["Accept-Encoding"]? || ""
+
+        # CRails-расширение: standalone-режим — вшитый VirtualFS-пак.
+        # /assets/* и public-файлы раздаются из памяти ПЕРВЫМ (бр-запрос —
+        # сырой блоб пака, identity — ленивый decode), диск — фолбэк.
+        # /assets/*-промах в standalone = 404 text/plain, как у
+        # Propshaft::Server — в роутер ассеты не утекают.
+        if (pack = standalone_pack?)
+          if pack.entry(cleaned)
+            serve_from_pack(context, pack, cleaned, accept_encoding)
+            return true
+          elsif cleaned.starts_with?("/assets/")
+            not_found_asset(context)
+            return true
+          end
+        end
 
         each_candidate(cleaned) do |filepath, content_type|
           # public/assets — выход прекомпила, не источник: вне прода не
@@ -262,6 +283,62 @@ module CRails
         response.headers["Content-Length"] = asset.body.bytesize.to_s
         return if context.request.method == "HEAD"
         response.print asset.body
+      end
+
+      # Standalone-источник (ленивая мемоизация, см. ivar-комментарий).
+      private def standalone_pack? : CRails::VirtualFS::PackSource?
+        unless @standalone_pack_checked
+          @standalone_pack_checked = true
+          if CRails::VirtualFS.pack_active?(@assets_root)
+            @standalone_pack = CRails::VirtualFS.pack_source?
+          end
+        end
+        @standalone_pack
+      end
+
+      # Отдача из VirtualFS-пака (standalone). Заголовки — семантика
+      # serve_asset (immutable + ETag + Vary); отличие — бр-неготиация:
+      # Accept-Encoding: br получает сырой brotli-блоб пака (декомпрессии
+      # нет вообще), identity — ленивый decode с мемо в PackSource.
+      # HEAD — заголовки без тела. Битый блоб (decode error) — fail-soft:
+      # как нерезолвированный ассет (404).
+      private def serve_from_pack(context, pack : CRails::VirtualFS::PackSource,
+                                  path : String, accept_encoding : String) : Nil
+        entry = pack.entry(path).not_nil!
+        response = context.response
+
+        ext = File.extname(path)
+        content_type = MIME[ext]? || "text/plain"
+        if content_type.starts_with?("text/html") || content_type.starts_with?("text/css")
+          content_type = "#{content_type}; charset=utf-8"
+        end
+
+        body : Bytes?
+        encoded = false
+        if compressible?(content_type) && accepts?(accept_encoding, "br") &&
+           (blob = pack.read_br(path))
+          body = blob
+          encoded = true
+        else
+          body = pack.read(path)
+        end
+
+        if body.nil?
+          not_found_asset(context)
+          return
+        end
+
+        response.status_code = 200
+        response.headers["Content-Type"] = content_type
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        response.headers["ETag"] = "\"#{entry.etag}\""
+        response.headers["Vary"] = "Accept-Encoding"
+        response.headers["Content-Encoding"] = "br" if encoded
+        @headers.each { |k, v| response.headers[k] = v }
+
+        response.headers["Content-Length"] = body.size.to_s
+        return if context.request.method == "HEAD"
+        response.write body
       end
 
       private def not_found_asset(context) : Nil

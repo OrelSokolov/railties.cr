@@ -1,5 +1,5 @@
 name: railties_cr
-version: 0.2.10
+version: 0.2.11
 crystal: ">= 1.21.0"
 dependencies:
   attr_reader_cr:
@@ -20,6 +20,12 @@ dependencies:
   propshaft_cr:
     github: OrelSokolov/propshaft.cr
     version: ~> 0.1.0
+  # VirtualFS packs assets with brotli (q11) — declared directly: the
+  # packer requires it at compile time, and the propshaft tags this
+  # shard locks do not resolve it transitively.
+  brotli:
+    github: OrelSokolov/brotli.cr
+    version: ~> 0.3.0
   icr:
     github: OrelSokolov/icr.cr
     version: ~> 1.8.0

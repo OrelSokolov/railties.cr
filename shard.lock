@@ -16,6 +16,10 @@ shards:
     git: https://github.com/orelsokolov/attr_reader.cr.git
     version: 0.1.0
 
+  brotli:
+    git: https://github.com/orelsokolov/brotli.cr.git
+    version: 0.3.0
+
   db:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0
@@ -26,7 +30,7 @@ shards:
 
   fswatch:
     git: https://github.com/orelsokolov/fswatch.cr.git
-    version: 0.1.0+git.commit.b77d1386aef561e5604ee7869920684464e21b57
+    version: 0.1.0+git.commit.2c08afae36cff7199f69698cc7e9aa4cf27b2ea0
 
   icr:
     git: https://github.com/orelsokolov/icr.cr.git

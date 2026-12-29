@@ -49,3 +49,41 @@ Session ДО первой сборки занимает flock на tmp/pids/watc
 truncate. ФС без flock (NFS/SMB) — не «already running»: errno
 отличается от EWOULDBLOCK, лок падает мимо гварда (best-effort, как
 pidfile сервера). Спеки — spec/watch_lock_spec.cr.
+
+## VirtualFS — ассеты, вшитые в бинарник (0.2.11)
+
+Самодостаточный релиз: `bin/<app> assets:pack` (AssetsCommands: precompile
+идемпотентно + brotli-пак tmp/assets.pack) → регенерирует src/embedded_pack.cr
+приложения ({{ read_file? }} — байты вшиваются НА КОМПИЛЯЦИИ, nil без пака) →
+`crystal build src/app.cr`. Формат пака — PackSource (src/virtual_fs/
+pack_source.cr): MAGIC + header JSON [манифест .manifest.json дословно +
+files-индекс URL→offset/br_len/raw_len/etag] + brotli-блобы q11.
+
+Runtime (src/virtual_fs.cr): гейт pack_active? = пак вшит И app/assets
+на диске НЕТ — дев-чекаут с исходниками пак инертен (staleness-защита).
+- Middleware::Static (static.cr) раздаёт /assets/* и public-файлы из
+  памяти ПЕРВЫМ: br-запрос — сырой блоб без декомпрессии, identity —
+  ленивый decode с мемо; /assets/*-промах — 404 text/plain, не в роутер.
+- Резолвер хелперов (compute_asset_path/importmap) — EmbeddedAssetsAssembly
+  < Propshaft::Assembly (Application#assets в railties_cr.cr выбирает его
+  при активном паке; propshaft_cr НЕ тронут — оверрайд сабклассом).
+- Битый header/блоб — fail-soft на диск.
+- Вшиваются ТОЛЬКО ассеты и public-файлы; sqlite/storage/рабочие копии —
+  данные, не код.
+
+Таски: assets:pack / assets:pack:clean (удаляет пак + регенерирует
+nil-заглушку; пересборка выключает встраивание). Пак по умолчанию
+tmp/assets.pack, CRAILS_ASSETS_PACK — переопределение. bare-FS CLI без
+src/ заглушку не пишет — пак останется файлом.
+
+Зависимость brotli объявлена в shard.yml напрямую (~> 0.3.0): пакер
+реквайрит её на компиляции, пропшафтовые теги в этом локе её транзитивно
+не дают. Заодно lock поднят: fswatch b77d1386 → 2c08afae (kqueue-бэкенд
+«Verified on macOS 26»; старый на macOS падал fcntl ENOTTY и убивал
+`crails watch` на старте). Спеки — spec/virtual_fs_spec.cr (roundtrip
+пакер→источник, гейты, мидлварь).
+
+НЕ входит: регрессия keep-alive Live (transport_keep_alive_resets_live_
+stream, spec/live_spec.cr) — зависит от фикса в action_pack.cr, который
+пока не опубликован (лок 0.2.24 без него, спека красная); едет вместе с
+его релизом.
