@@ -50,7 +50,7 @@ shards:
 
   propshaft_cr:
     git: https://github.com/orelsokolov/propshaft.cr.git
-    version: 0.1.2
+    version: 0.1.5
 
   redis:
     git: https://github.com/jgaskins/redis.git

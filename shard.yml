@@ -1,5 +1,5 @@
 name: railties_cr
-version: 0.2.11
+version: 0.2.12
 crystal: ">= 1.21.0"
 dependencies:
   attr_reader_cr:
@@ -19,7 +19,10 @@ dependencies:
     version: ~> 0.1.0
   propshaft_cr:
     github: OrelSokolov/propshaft.cr
-    version: ~> 0.1.0
+    # Application#assets passes force_dynamic: (0.2.9+); the 0.1.2 the
+    # lock used to pin has no such argument — the specs never noticed
+    # because Crystal compiles methods on demand.
+    version: ~> 0.1.5
   # VirtualFS packs assets with brotli (q11) — declared directly: the
   # packer requires it at compile time, and the propshaft tags this
   # shard locks do not resolve it transitively.

@@ -78,10 +78,13 @@ src/ заглушку не пишет — пак останется файлом
 
 Зависимость brotli объявлена в shard.yml напрямую (~> 0.3.0): пакер
 реквайрит её на компиляции, пропшафтовые теги в этом локе её транзитивно
-не дают. Заодно lock поднят: fswatch b77d1386 → 2c08afae (kqueue-бэкенд
-«Verified on macOS 26»; старый на macOS падал fcntl ENOTTY и убивал
-`crails watch` на старте). Спеки — spec/virtual_fs_spec.cr (roundtrip
-пакер→источник, гейты, мидлварь).
+не дают. Заодно lock приведён к коду: fswatch b77d1386 → 2c08afae
+(kqueue-бэкенд «Verified on macOS 26»; старый на macOS падал fcntl
+ENOTTY и убивал `crails watch` на старте) и propshaft_cr 0.1.2 → 0.1.5
+(пин в shard.yml ~> 0.1.5, 0.2.12: Application#assets с 0.2.9 передаёт
+force_dynamic:, которого в 0.1.2 нет — спеки этого не видели, Crystal
+компилирует методы по требованию). Спеки — spec/virtual_fs_spec.cr
+(roundtrip пакер→источник, гейты, мидлварь).
 
 НЕ входит: регрессия keep-alive Live (transport_keep_alive_resets_live_
 stream, spec/live_spec.cr) — зависит от фикса в action_pack.cr, который
