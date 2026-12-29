@@ -5,12 +5,24 @@
 # from rails 8.1.4 `rails/health_controller` + ActionDispatch::RequestId
 # + LogSubscriber) for: X-Request-Id (UUID v4, passthrough), GET /up
 # (HTML green / JSON {"status","timestamp"}), 404 HTML page, tagged
-# text log lines. JSON log output and GET /metrics are CRails
-# extensions (Rails 8 ships no JSON formatter and no metrics endpoint
-# out of the box) — see ../plans/PLAN.md "Deviations".
+# text log lines — except Completed, which also names the request
+# (METHOD path + controller#action; see log_completed). JSON log output
+# and GET /metrics are CRails extensions (Rails 8 ships no JSON
+# formatter and no metrics endpoint out of the box) — see ../plans/
+# PLAN.md "Deviations".
 
 require "uuid"
 require "json"
+
+# Matched route for the Completed line — "boards#index", the same label
+# the Processing line names. The Dispatcher sets it right before the
+# controller runs (builtin? labels /up itself); nil when nothing handled
+# the request: /metrics, 404, dev endpoints. Kept on the Context — one
+# object per request, threaded through the whole chain — so a label can't
+# leak into the next keep-alive request the way a fiber-local would.
+class HTTP::Server::Context
+  property crails_route : String? = nil
+end
 
 module CRails
   module Observability
@@ -132,14 +144,15 @@ module CRails
     # Serves /up and /metrics before routing (unless the app defines
     # its own route for the path). The health handler reports itself as
     # CRails::HealthController (the Rails oracle logs Rails::HealthController).
-    def self.builtin?(context : HTTP::Server::Context, routes : CRails::Routes::RouteSet, rid : String? = nil, log_json : Bool = true) : Bool
+    def self.builtin?(context : HTTP::Server::Context, routes : CRails::Routes::RouteSet, log_json : Bool = true) : Bool
       path = context.request.path
       return false if routes.match(context.request.method, path)
       case path
       when "/up", "/up.json"
+        context.crails_route = "CRails::HealthController#show"
         unless log_json
           format = path.ends_with?(".json") ? "JSON" : "HTML"
-          CRails.logger.info { log_processing(rid || "-", "CRails::HealthController", "show", format) }
+          CRails.logger.info { log_processing("CRails::HealthController", "show", format) }
         end
         health_response(context)
         true
@@ -152,25 +165,37 @@ module CRails
     end
 
     # --- request logging ------------------------------------------------
-    # Text mode mirrors the Rails 8 LogSubscriber lines, tagged with
-    # the request id. JSON mode (our extension) emits one JSON object
-    # per request.
+    # Text mode mirrors the Rails 8 LogSubscriber lines; JSON mode (our
+    # extension) emits one JSON object per request. No [request_id] tag on
+    # the text lines: Rails needs the tag to tell interleaved requests
+    # apart, here the Completed line names the request itself (see
+    # log_completed); the id stays in the X-Request-Id header and in the
+    # JSON entry.
 
-    def self.log_started(rid : String, context : HTTP::Server::Context) : String
+    def self.log_started(context : HTTP::Server::Context) : String
       ip = client_ip(context)
       ts = Time.local.to_s("%F %T %z")
-      "[#{rid}] Started #{context.request.method} \"#{context.request.path}\" for #{ip} at #{ts}"
+      "Started #{context.request.method} \"#{context.request.path}\" for #{ip} at #{ts}"
     end
 
-    def self.log_processing(rid : String, controller : String, action : String, format : String?) : String
-      line = "[#{rid}] Processing by #{controller}##{action}"
+    def self.log_processing(controller : String, action : String, format : String?) : String
+      line = "Processing by #{controller}##{action}"
       line += " as #{format}" if format
       line
     end
 
-    def self.log_completed(rid : String, status : Int32, duration_ms : Float64) : String
+    # Rails puts view/AR/GC timings in parentheses and identifies the line
+    # by its [request_id] tag: to learn what a "Completed 200 OK in 30000ms"
+    # was you grep back to the Started/Processing lines — painful once
+    # requests interleave (SSE streams, parallel fetches). CRails names the
+    # request on the line instead: METHOD path, plus the controller#action
+    # when one handled it.
+    # (deviation from the oracle.)
+    def self.log_completed(context : HTTP::Server::Context, status : Int32, duration_ms : Float64) : String
       phrase = HTTP::Status.new(status).description
-      "[#{rid}] Completed #{status}#{phrase ? " #{phrase}" : ""} in #{duration_ms.round(2)}ms"
+      route = context.crails_route
+      line = "Completed #{status}#{phrase ? " #{phrase}" : ""} in #{duration_ms.round(2)}ms"
+      line + " (#{context.request.method} #{context.request.path}#{route ? " #{route}" : ""})"
     end
 
     def self.log_json_entry(rid : String, context : HTTP::Server::Context, status : Int32, duration_ms : Float64) : String

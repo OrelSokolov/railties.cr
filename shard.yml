@@ -1,6 +1,6 @@
 name: railties_cr
-version: 0.2.13
-crystal: ">= 1.21.0"
+version: 0.2.14
+crystal: ">= 1.22.0"
 dependencies:
   attr_reader_cr:
     github: OrelSokolov/attr_reader.cr

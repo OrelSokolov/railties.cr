@@ -27,6 +27,13 @@ def normalize(s : String) : String
     .gsub(/\((\d+) queries, (\d+) cached\)/, "(NUM queries, NUM cached)")
 end
 
+# The oracle lines were captured with log_tags = [:request_id]; CRails
+# text lines carry no tag (deviation 5 in the footer) — strip it from the
+# expected value.
+def untagged(id : String) : String
+  EXPECTED[id].sub("[UUID] ", "")
+end
+
 LOG = IO::Memory.new
 
 # The spec runner re-configures Log at startup (spec/dsl.cr calls
@@ -42,7 +49,19 @@ module LogCapture
   end
 end
 
-APP = CRails::Application.new
+# A routed controller, so the Completed line can be checked against a
+# real dispatch (the /up requests only exercise the built-in handler).
+class ObsRouteController < ActionController::Base
+  def show
+    render plain: "ok"
+  end
+end
+
+APP = CRails::Application.new.tap do |app|
+  app.routes.draw do
+    get "/obs_route", to: "obs_route#show"
+  end
+end
 
 server = HTTP::Server.new do |context|
   APP.call(context)
@@ -155,28 +174,61 @@ describe "observability (rails 8.1.4 oracle)" do
   # --- request log lines ----------------------------------------------
   it "log_started_line" do
     line = log_tail.lines.reverse.find(&.includes?("Started GET \"/up.json\"")).not_nil!
-    normalize(message_part(line)).should eq EXPECTED["log_started_line"]
+    # (deviation) no [request_id] tag — see file footer.
+    normalize(message_part(line)).should eq untagged("log_started_line")
   end
 
   it "log_processing_line" do
     line = log_tail.lines.reverse.find(&.includes?("Processing by CRails::HealthController#show as JSON")).not_nil!
-    normalize(message_part(line)).should eq EXPECTED["log_processing_line"]
+    normalize(message_part(line)).should eq untagged("log_processing_line")
       .gsub("Rails::HealthController", "CRails::HealthController")
-    # (deviation) namespace: CRails vs Rails — see file footer.
+    # (deviation) namespace: CRails vs Rails; no [request_id] tag — see
+    # file footer.
   end
 
   it "log_completed_line" do
-    line = log_tail.lines.reverse.find(&.includes?("Completed 200")).not_nil!
+    # No request id on the line: it is bound to this request by position —
+    # only the lines logged after the request below count (the earlier
+    # cases leave their own Completed lines behind).
+    before = log_tail.lines.size
+    get("/up.json")
+    line = log_tail.lines[before..].find(&.includes?("Completed")).not_nil!
     ours = normalize(message_part(line))
-    # (deviation) Rails logs view/AR/GC breakdown in parentheses; the
-    # CRails P0 log has just the total duration.
-    expected_prefix = EXPECTED["log_completed_line"].split(" (").first
-    ours.should eq expected_prefix
+    # (deviation) Rails logs view/AR/GC breakdown in parentheses; CRails
+    # logs the request instead — METHOD path + controller#action — so a
+    # Completed line is identifiable without grepping its id back to the
+    # Started/Processing lines.
+    expected_prefix = untagged("log_completed_line").split(" (").first
+    ours.should start_with(expected_prefix)
+    ours.should end_with(" (GET /up.json CRails::HealthController#show)")
+  end
+
+  it "log_completed_line names the controller route" do
+    before = log_tail.lines.size
+    get("/obs_route")
+    line = log_tail.lines[before..].find(&.includes?("Completed")).not_nil!
+    normalize(message_part(line)).should end_with(" (GET /obs_route obs_route#show)")
+  end
+
+  it "log_completed_line without a route has no controller" do
+    # Same keep-alive connection: the routed request's label must not
+    # survive into the next (404) request on it.
+    before = log_tail.lines.size
+    addr = SpecEnv.addr.not_nil!
+    HTTP::Client.new(addr.address, addr.port) do |client|
+      client.exec(HTTP::Request.new("GET", "/obs_route"))
+      client.exec(HTTP::Request.new("GET", "/nonexistent-observability"))
+    end
+    line = log_tail.lines[before..].reverse.find do |l|
+      l.includes?("Completed") && l.includes?("/nonexistent-observability")
+    end.not_nil!
+    normalize(message_part(line)).should end_with(" (GET /nonexistent-observability)")
   end
 
   it "log_not_found_line" do
     line = log_tail.lines.reverse.find { |l| l.includes?("Started") && l.includes?("nonexistent-observability") }.not_nil!
-    normalize(message_part(line)).should eq EXPECTED["log_not_found_line"]
+    # (deviation) no [request_id] tag — see file footer.
+    normalize(message_part(line)).should eq untagged("log_not_found_line")
   end
 
   # --- CRails extensions (not in the Rails oracle) --------------------
@@ -225,7 +277,15 @@ end
 # 1. log_processing_line: "CRails::HealthController" vs
 #    "Rails::HealthController" — the CRails namespace.
 # 2. log_completed_line: no (Views/ActiveRecord/GC) breakdown — no
-#    per-layer instrumented timings yet.
+#    per-layer instrumented timings yet; instead the parenthetical names
+#    the request — "GET /path ctrl#action" — so Completed is readable on
+#    its own (Rails relies on the [request_id] tag for that).
 # 3. /up does not send Rails' ETag/Cache-Control (render-fresh body).
 # 4. JSON request logs + /metrics are CRails extensions (Rails 8 ships
 #    neither out of the box).
+# 5. log_*_line: no [request_id] tag — the oracle was captured with
+#    log_tags = [:request_id]. The id stays in the X-Request-Id header
+#    and in the JSON entry; text lines are identified by the request
+#    itself (Completed) or by position (Started/Processing precede it),
+#    and the app's logger carries no "crails:" source label either
+#    (CRails::LogFormat, railties_cr.cr).

@@ -105,11 +105,29 @@ module CRails
     value
   end
 
+  # Text log format — Crystal's default ShortFormat minus the source label:
+  # "<timestamp> <SEVERITY> - <message>" (data/context/exception as in the
+  # default). Every app line goes through CRails.logger, so the "crails:"
+  # the default prefix carries named nothing. Rails' default development
+  # formatter prints the bare message; timestamp and severity stay here —
+  # request durations read better with them.
+  Log.define_formatter LogFormat, "#{timestamp} #{severity} - #{message}#{data(before: " -- ")}#{context(before: " -- ")}#{exception}"
+
+  # The app's log format (Rails' initialize_logger boot step), set up by
+  # the server command (Engine#serve): the runtime's default root binding
+  # (stdout, info, ShortFormat) REPLACED by the same backend under
+  # LogFormat — a binding added next to it is broadcast together with the
+  # default and every line is logged twice. Only the server process does
+  # it: a spec process owns its Log config (the runner silences it with
+  # setup_from_env, shard specs run without CRAILS_ENV and call
+  # initialize! too), and console/db tasks keep the runtime default.
+  def self.setup_logger : Nil
+    Log.setup(Log::Severity::Info, Log::IOBackend.new(formatter: LogFormat))
+  end
+
+  # RAILS_LOG_LEVEL / CRAILS_LOG_LEVEL lower the severity of the app's own
+  # logger — otherwise every request pays for a log line even at warn+.
   def self.logger : Log
-    # The default root binding (stderr, info) is used; no extra binding
-    # or messages get logged twice. RAILS_LOG_LEVEL (the env the harness
-    # and production tooling set) lowers the severity — otherwise every
-    # request pays for a JSON log line even at warn+.
     @@logger ||= begin
       log = Log.for("crails")
       if (severity = env_log_severity)
@@ -531,6 +549,9 @@ module CRails
         exit 1
       end
       write_pidfile
+      # The app's log format: everything the server logs from here on
+      # (the "listening on" line, requests, shutdown) is LogFormat.
+      CRails.setup_logger
       # Graceful shutdown: stop accepting, let in-flight requests
       # finish, exit 0. With CRAILS_REUSE_PORT=1 a replacement process
       # binds the same port first, giving zero-downtime restarts.

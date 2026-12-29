@@ -311,7 +311,8 @@ production (GET /up HTML/JSON, X-Request-Id UUID v4 + passthrough, 404,
   (`OTEL_EXPORTER_OTLP_ENDPOINT`/`..._HTTP` + `OTEL_SERVICE_NAME`);
   нет env → nil-check
 - `Application#call`: X-Request-Id/X-Runtime, текст Started/Processing/
-  Completed с тегом `[request_id]` или одна JSON-строка, 404 как HTML
+  Completed (без тега `[request_id]` — id в заголовке и JSON-записи) или
+  одна JSON-строка, 404 как HTML
 - `Application#serve`: graceful shutdown (SIGINT/TERM → server.close →
   drain → exit 0), `CRAILS_REUSE_PORT=1` для zero-downtime, pidfile
   `tmp/pids/app.pid`
@@ -319,8 +320,15 @@ production (GET /up HTML/JSON, X-Request-Id UUID v4 + passthrough, 404,
   рестарт рядом + TERM старому (см. `src/deploy.cr`)
 
 Отклонения от оракула (футер spec/observability_spec.cr):
-`CRails::HealthController` vs `Rails::`; Completed без `(Views/AR/GC)`;
-`/up` без ETag/Cache-Control. JSON-лог + `/metrics` — расширения CRails.
+`CRails::HealthController` vs `Rails::`; Completed без `(Views/AR/GC)` —
+вместо этого в скобках сам запрос `GET /path ctrl#action` (метка роута
+`HTTP::Server::Context#crails_route` ставит Dispatcher, для /up — builtin?;
+без контроллера — только `GET /path`), чтобы строка читалась сама по себе
+без grep'а по request_id назад к Started/Processing; текстовые строки без
+тега `[request_id]` (оракул снят с log_tags = [:request_id]), префикс
+логгера — `CRails::LogFormat` (ShortFormat без «crails:», ставит
+`CRails.setup_logger` в serve); `/up` без ETag/Cache-Control. JSON-лог +
+`/metrics` — расширения CRails.
 
 Bench: `bench/results/500-observability.md` — текст-лог в шуме baseline
 (83.7k → 91.0k RPS), JSON −3.8%, RSS +0–80 KB.

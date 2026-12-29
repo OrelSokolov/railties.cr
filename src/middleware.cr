@@ -207,7 +207,7 @@ module CRails
         log_json = application.try(&.config.log_json) || false
         started = Time.instant
         unless log_json
-          CRails.logger.info { Observability.log_started(rid, context) }
+          CRails.logger.info { Observability.log_started(context) }
         end
         begin
           call_next(context)
@@ -222,7 +222,7 @@ module CRails
           if log_json
             CRails.logger.info { Observability.log_json_entry(rid, context, status, elapsed.total_milliseconds) }
           else
-            CRails.logger.info { Observability.log_completed(rid, status, elapsed.total_milliseconds) }
+            CRails.logger.info { Observability.log_completed(context, status, elapsed.total_milliseconds) }
           end
         end
       end
@@ -383,14 +383,13 @@ module CRails
       end
 
       def call(context : HTTP::Server::Context) : Nil
-        rid = context.response.headers[Observability::REQUEST_ID_HEADER]?
         config = @application.config
-        unless Observability.builtin?(context, @application.routes, rid, config.log_json)
-          dispatch(context, rid, config)
+        unless Observability.builtin?(context, @application.routes, config.log_json)
+          dispatch(context, config)
         end
       end
 
-      private def dispatch(context : HTTP::Server::Context, rid : String?, config : CRails::Config) : Nil
+      private def dispatch(context : HTTP::Server::Context, config : CRails::Config) : Nil
         match = @application.routes.match(request_method(context), context.request.path, context)
         # Dev endpoints (/rails/mailers etc., registered by framework
         # shards in CRails.dev_endpoints) — served only when the app
@@ -412,8 +411,9 @@ module CRails
           raise ActionController::RoutingError.new(
             "Unknown controller '#{match.route.controller}' (not registered at compile time)")
         end
-        if rid && !config.log_json
-          CRails.logger.info { Observability.log_processing(rid, match.route.controller, match.route.action, nil) }
+        context.crails_route = "#{match.route.controller}##{match.route.action}"
+        unless config.log_json
+          CRails.logger.info { Observability.log_processing(match.route.controller, match.route.action, nil) }
         end
         controller = klass.new(context)
         # ActiveSupport::Executor semantics: CurrentAttributes are
