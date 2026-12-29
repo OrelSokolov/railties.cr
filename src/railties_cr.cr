@@ -335,12 +335,14 @@ module CRails
     end
 
     # Сборка ассетов (аналог Rails.application.assets): load path из
-    # config.assets.paths (дефолты — app/assets/* + vendor), резолвер —
-    # Static при существующем манифесте, иначе Dynamic (dev).
+    # config.assets.paths (дефолты — app/assets/* + vendor); резолвер —
+    # Static по манифесту только в prod, вне prod force_dynamic → Dynamic
+    # (устаревший прекомпил-снапшот public/assets не должен затенять
+    # живые ассеты — зеркальный гейт для дисковой раздачи в static.cr).
     def assets : Propshaft::Assembly
       @assets ||= begin
         config.assets.paths = config.default_asset_paths if config.assets.paths.empty?
-        Propshaft::Assembly.new(config.assets)
+        Propshaft::Assembly.new(config.assets, force_dynamic: !CRails.env.production?)
       end
     end
 

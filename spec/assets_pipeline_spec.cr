@@ -56,8 +56,11 @@ dev_addr = dev_server.bind_tcp("127.0.0.1", 0)
 spawn { dev_server.listen }
 
 # PROD: обычная статика из public/ (digest-файлы + .gz соседи).
+# serve_public_assets: true — спека гоняется в test-env, а снапшот
+# public/assets раздаётся с диска только в prod-семантике.
 prod_server = HTTP::Server.new([
-  CRails::Middleware::Static.new(File.join(PARITY_ROOT, "public")),
+  CRails::Middleware::Static.new(File.join(PARITY_ROOT, "public"),
+    serve_public_assets: true),
   ParityFallback.new,
 ] of HTTP::Handler)
 prod_addr = prod_server.bind_tcp("127.0.0.1", 0)
@@ -105,6 +108,36 @@ describe "asset pipeline dev/prod parity" do
     response = get(dev_addr, "/assets/nope-1234567.css")
     response.status_code.should eq 404
     response.body.should eq "Not found"
+  end
+end
+
+# Регрессия: устаревший прекомпил-снапшот не должен затенять живые
+# ассеты в dev. assets:pack/precompile оставляет public/assets; правка
+# исходника после прекомпила не доезжала — дев отдавал вчерашние байты
+# под digest-URL со страницы (immutable-кэш браузера держит их год).
+describe "stale precompiled snapshot does not shadow live assets" do
+  snapshot_css = get(prod_addr, "/assets/#{DIGESTED_CSS}").body
+
+  it "dev serves fresh bytes under the stale digested path" do
+    File.write(File.join(PARITY_ASSETS, "stylesheets", "application.css"),
+      %(/* parity v2 — longer body */\n.logo { background: url("logo.svg"); }\n))
+    # LoadPath снапшотится на буте — правка ассета доезжает рестартом
+    # сервера (это и делает watch): пересоздаём dev-сервер, как он.
+    dev_server.close
+    dev_server = HTTP::Server.new([
+      CRails::Middleware::Static.new(File.join(PARITY_ROOT, "nowhere-public"),
+        assets_root: PARITY_ASSETS),
+      ParityFallback.new,
+    ] of HTTP::Handler)
+    dev_addr = dev_server.bind_tcp("127.0.0.1", 0)
+    spawn { dev_server.listen }
+    sleep 50.milliseconds
+    get(dev_addr, "/assets/#{DIGESTED_CSS}").body.should contain("parity v2")
+  end
+
+  it "prod keeps serving the snapshot bytes it was deployed with" do
+    body = get(prod_addr, "/assets/#{DIGESTED_CSS}").body
+    body.should eq snapshot_css
   end
 end
 

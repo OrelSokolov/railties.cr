@@ -1,6 +1,7 @@
 # CRails::PropshaftHelper — порт Propshaft::Helper (propshaft 1.3.2,
 # lib/propshaft/helper.rb): compute_asset_path через resolver сборки
-# (Static при существующем манифесте — precompiled, Dynamic — dev).
+# (Static по манифесту — только prod; вне prod force_dynamic → Dynamic,
+# см. Application#assets).
 #
 # Подключается в ApplicationController приложения (`crails new` делает
 # это по умолчанию; аналог ActiveSupport.on_load(:action_view) гема).

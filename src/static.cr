@@ -31,7 +31,11 @@
 # - Last-Modified/ETag условные запросы — P2 (304-семантика);
 # - CRails-дефолт (не в геме): под /vite/assets/ отдаётся
 #   Cache-Control: public, max-age=31536000, immutable — имена файлов
-#   хешированы `vite build`, crails заменяет Thruster/CDN.
+#   хешированы `vite build`, crails заменяет Thruster/CDN;
+# - public/assets (прекомпил-снапшот от assets:pack/precompile)
+#   раздаётся с диска только в prod (serve_public_assets, default
+#   CRails.env.production?) — вне prod /assets/* всегда резолвится
+#   живым load path, снапшот не затеняет свежие ассеты.
 
 require "digest/sha1"
 
@@ -59,7 +63,13 @@ module CRails
                      @headers : Hash(String, String) = {} of String => String,
                      @vite_immutable : Bool = true,
                      @javascripts_root : String = "app/javascript",
-                     @assets_root : String = "app/assets")
+                     @assets_root : String = "app/assets",
+                     # Раздавать ли public/assets с диска (прекомпил-снапшот
+                     # от assets:pack/precompile). Дефолт — по окружению:
+                     # только prod. Вне прода /assets/* резолвится живым
+                     # propshaft-фолбэком ниже — иначе снапшот затеняет
+                     # свежие ассеты (рестарт watch public/ не пересобирает).
+                     @serve_public_assets : Bool = CRails.env.production?)
         # Кэш тел файлов (public/ и /assets/*): замер wrk-ом показал ~2x
         # разрыв между отдачей с диска (File.open + IO.copy на каждый
         # запрос, 34k RPS на 64KB) и из памяти (75k RPS у голого
@@ -119,6 +129,10 @@ module CRails
         accept_encoding = context.request.headers["Accept-Encoding"]? || ""
 
         each_candidate(cleaned) do |filepath, content_type|
+          # public/assets — выход прекомпила, не источник: вне прода не
+          # отдаём его с диска, /assets/* уходит в propshaft-фолбэк
+          # (живой load path). Прочие public-файлы — как в геме.
+          next if !@serve_public_assets && filepath.starts_with?("/assets/")
           next unless File.file?(full(filepath))
           serve(context, filepath, content_type, accept_encoding)
           return true
