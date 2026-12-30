@@ -10,7 +10,7 @@ shards:
 
   active_support_cr:
     git: https://github.com/orelsokolov/active_support.cr.git
-    version: 0.1.8
+    version: 0.1.18
 
   attr_reader_cr:
     git: https://github.com/orelsokolov/attr_reader.cr.git
@@ -42,7 +42,7 @@ shards:
 
   pg:
     git: https://github.com/will/crystal-pg.git
-    version: 0.31.0
+    version: 0.32.0
 
   project_watch:
     git: https://github.com/orelsokolov/project_watch.cr.git
@@ -54,5 +54,5 @@ shards:
 
   redis:
     git: https://github.com/jgaskins/redis.git
-    version: 0.16.0
+    version: 0.17.0
 

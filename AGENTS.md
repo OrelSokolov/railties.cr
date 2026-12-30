@@ -91,3 +91,40 @@ spec/live_spec.cr) вошла в 0.2.13 вместе с action_pack.cr 0.2.25
 (override Response#reset — сбрасывает @live_stream; до публикации фикса
 спека против 0.2.24 была красной: второй Live-ответ на том же
 keep-alive соединении уходил пустым).
+
+## Событийный репортэр `CRails.event` (0.2.15, Rails 8.1 Rails.event)
+
+Порт structured event reporting из Rails 8.1: `CRails.event` — это
+`ActiveSupport.event_reporter` (`ActiveSupport::EventReporter`, шарда
+active_support_cr ≥ 0.1.18, src/event_reporter.cr — там реализация и
+спеки). События доставляются синхронно внутри процесса всем подписчикам —
+объектам с `#emit(event : ActiveSupport::Event)` (модуль
+`ActiveSupport::EventSubscriber`); фильтр по имени — блок
+`subscribe(sub) { |e| e.name.starts_with?("user.") }`. Подписчик и есть
+адаптер: лог-подписчик, JSON-экспортёр, мост в Rabbit/Redis, записывающий
+подписчик как тестовый дубль. Конвенции приложения — как в Rails 8.1
+(они НЕ генерируются фреймворком, это convention приложения — проверено
+по шаблонам генератора на main и 8-1-stable): `app/subscribers/*.cr` и
+`config/initializers/event_subscribers.rb`, который регистрирует
+подписчиков; модели/контроллеры/сервисы эмитят
+`CRails.event.notify("queue.changed", user_id: user.id)`.
+
+Что делает railties_cr:
+- `CRails.event` (railties_cr.cr) — аксессор к репортёру.
+- `Application#initialize!` включает `debug_mode` в локальных
+  окружениях (development/test) — `CRails.event.debug(...)` молчит в
+  production без `with_debug { }`.
+- Диспетчер запроса (middleware.cr, рядом с `CurrentAttributes.reset_all`)
+  сбрасывает fiber-local контекст событий перед каждым запросом —
+  `set_context(request_id:)` не протекает между запросами. Live-экшен
+  работает в отдельном фибере: свежий фибер стартует с пустым контекстом,
+  при необходимости ему копирует контекст/теги
+  `with_context_and_tags` (вызывает action_pack_cr, Live).
+- Ошибки подписчиков идут в `ActiveSupport::EventReporter.error_handler`
+  (по умолчанию `Log.for("ActiveSupport::EventReporter")` — под сервером
+  попадает в глобальный `Log.setup`, как остальные строки).
+
+Спеки — spec/event_spec.cr (идентичность репортёра, доставка из
+контроллера, сброс контекста между запросами через IntegrationSession).
+Lock: active_support_cr 0.1.8 → 0.1.18 (EventReporter). Реализация — в
+active_support.cr (event_reporter_spec.cr, 18 примеров).

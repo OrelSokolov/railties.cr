@@ -144,6 +144,20 @@ module CRails
       LOG_LEVELS[level.downcase]?
   end
 
+  # Rails.event (railties 8.1): the application's structured event
+  # reporter — ActiveSupport::EventReporter, subscribers with `#emit`
+  # (log, JSON export, Rabbit/Redis bridge, recording test double). The
+  # Rails 8.1 app conventions apply unchanged: `app/subscribers/*.cr`
+  # hold the subscribers, `config/initializers/event_subscribers.rb`
+  # registers them, models/controllers/services emit with
+  # `CRails.event.notify("user.signup", user_id: 123)`. The reporter is
+  # process-local (in-process delivery); the request dispatcher clears
+  # the fiber-local event context before every request (middleware.cr),
+  # and `initialize!` enables debug events in local environments.
+  def self.event : ActiveSupport::EventReporter
+    ActiveSupport.event_reporter
+  end
+
   LOG_LEVELS = {
     "debug" => Log::Severity::Debug, "info" => Log::Severity::Info,
     "warn" => Log::Severity::Warn, "error" => Log::Severity::Error,
@@ -378,6 +392,9 @@ module CRails
       CRails.apply_secret_key_base!
       # OpenAPI-документ строится из таблицы роутов (Iteration 10).
       ::CRails::OpenAPI.routes = @routes
+      # Rails.event: debug events are emitted in local environments
+      # (development/test), silent in production unless `with_debug`.
+      ActiveSupport.event_reporter.debug_mode = CRails.env.local?
       self
     end
 

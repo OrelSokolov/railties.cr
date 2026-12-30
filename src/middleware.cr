@@ -418,8 +418,11 @@ module CRails
         controller = klass.new(context)
         # ActiveSupport::Executor semantics: CurrentAttributes are
         # per-request globals — reset them before dispatching so no
-        # value leaks from a previous request.
+        # value leaks from a previous request. The fiber-local event
+        # context (Rails.event.set_context) is cleared the same way —
+        # Rails resets it around each request.
         ActiveSupport::CurrentAttributes.reset_all
+        ActiveSupport.event_reporter.clear_context
         controller.__set_params(match.params, match.route.controller, match.route.action)
         controller.__run_action(match.route.action)
       end
