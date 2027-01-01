@@ -161,7 +161,9 @@ module CRails
           io << "  end\n\n"
 
           io << "  private def set_#{singular_name} : Nil\n"
-          io << "    @#{singular_name} = #{full_class_name}.find(params[\"id\"].to_s.to_i64)\n"
+          # String id goes to find as-is: a non-numeric :id ("foo.md")
+          # raises RecordNotFound (404), not a raw Invalid Int64 500.
+          io << "    @#{singular_name} = #{full_class_name}.find(params[\"id\"].to_s)\n"
           io << "  end\n\n"
 
           io << "  private def #{singular_name}_values(pp : ActionController::Parameters)\n"

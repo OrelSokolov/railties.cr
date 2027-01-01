@@ -439,6 +439,9 @@ describe "generators: scaffold (oracle scaffold_post)" do
       read("config/routes.cr").should contain("resources :posts")
       ctrl = read("app/controllers/posts_controller.cr")
       ctrl.should contain("before_action :set_post, only: [:show, :edit, :update, :destroy]")
+      # Non-numeric :id must land in find as a String (RecordNotFound -> 404),
+      # not be pre-cast with to_i64 (raw Invalid Int64 500 on /posts/foo.md).
+      ctrl.should contain(%(@post = Post.find(params["id"].to_s)))
       ctrl.should contain(%(redirect_to("/posts/\#{post.id}", notice: "Post was successfully created.")))
       ctrl.should contain(%("published" => pp["published"]? == "1" || pp["published"]? == "true"))
     end
