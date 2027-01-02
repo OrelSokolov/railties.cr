@@ -22,6 +22,11 @@
 #             bin/.<name>.lkg — the last known good binary — so one
 #             broken iteration never kills the dev loop.
 #
+# The FIRST build of a session has no old server to keep up: a
+# failure falls back to serving the previous binary right away, so
+# a broken tree never leaves the developer without a server (no
+# previous binary — nothing to serve, the error aborts as before).
+#
 # Events come from ProjectWatch (fswatch): gitignore/hidden subtrees
 # never reach the kernel watch tables, the storm of one logical edit
 # arrives as one batch, and the app's `lib/` symlinks are watched
@@ -109,7 +114,15 @@ module CRails
           # Initial build: no server is running yet, so building
           # straight to the app binary in place is safe (the SIGBUS
           # concern only exists while an old process maps the binary).
-          Build.build_if_needed(@release) || abort("ERROR: build failed")
+          # A failed first build falls back to the previous binary —
+          # the same contract as a mid-session failed build, which
+          # leaves the old server up: crystal does not touch the
+          # output on a failed compile, so bin/<name> still holds the
+          # last good build. Nothing to fall back to — abort, as before.
+          unless Build.build_if_needed(@release)
+            abort("ERROR: build failed") unless File.exists?(AppBinary.path)
+            puts "==> build failed — serving the previous binary #{AppBinary.path}"
+          end
 
           @roots = [File.expand_path(Dir.current)] + extra_roots
           @server = start_server
