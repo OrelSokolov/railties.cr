@@ -93,9 +93,12 @@ module CRails
                vertical-align: top; white-space: nowrap; }
       th { color: #{MUTED}; font-weight: 600; background: #{SOFT}; }
       tr:hover td { background: #{SOFT}; }
-      # Таблицы (маршруты, параметры): nowrap-колонки шире карточки —
-      # горизонтальный скролл внутри обёртки, страница не растягивается
-      # (тот же приём, что у pre ниже).
+      /* Таблицы (маршруты, параметры): nowrap-колонки шире карточки —
+         горизонтальный скролл внутри обёртки, страница не растягивается
+         (тот же приём, что у pre ниже). NB: комментарий ТОЛЬКО в CSS-
+         стиле слэш-звёздочка — строка идёт в браузер как style-тег,
+         «решёточные» строки парсер CSS склеивает со следующим
+         селектором и выкидывает всё правило. */
       .tscroll { overflow-x: auto; }
       code { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
       td code, .msg code { background: #{SOFT}; border: 1px solid #{BORDER};

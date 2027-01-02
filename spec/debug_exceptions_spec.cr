@@ -69,6 +69,17 @@ describe "debug exceptions pages (rails 8.1 dev oracle)" do
     # Таблица маршрутов — в скролл-обёртке: nowrap-колонки (Path,
     # Source Location) не растягивают страницу за пределы вьюпорта.
     body.should contain %(<div class="tscroll"><table id="croutes">)
+    # Комментарии внутри style-блока — ТОЛЬКО CSS-синтаксис: строка
+    # «# …» или «// …» парсер CSS склеивает со следующим селектором
+    # и выкидывает всё правило целиком — так однажды молча погас сам
+    # .tscroll (id-селекторы вида "#foo {" при этом валидны).
+    style = body[/<style>(.*)<\/style>/m, 1].to_s
+    style.should contain ".tscroll { overflow-x: auto; }"
+    bad_css = style.each_line.to_a.select do |line|
+      line = line.strip
+      line.starts_with?("# ") || line.starts_with?("//")
+    end
+    bad_css.should be_empty
   end
 
   it "internal error page: exception, params, request body" do
