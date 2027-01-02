@@ -24,4 +24,26 @@ module CRails
       spawn handle_client(io)
     end
   end
+
+  # TLS-листенер serve --ssl: TCP_NODELAY на принятом сокете ДО handshake.
+  # stdlib bind_tls создаёт OpenSSL::SSL::Server напрямую — dispatch
+  # получает OpenSSL::SSL::Socket::Server (не TCPSocket), и опция из
+  # TcpNodelayServer#dispatch до TLS-соединений не доходит: большие ответы
+  # ловили бы те же ~40ms сталлы, против которых класс и написан.
+  # Подкласс переопределяет accept? и ставит NODELAY на сыром TCPSocket
+  # до оборачивания (new_ssl_socket родителя — private, наследнику виден).
+  class TcpNodelaySslListener < OpenSSL::SSL::Server
+    def accept? : OpenSSL::SSL::Socket::Server?
+      socket = wrapped.accept?
+      return nil unless socket
+      if socket.is_a?(TCPSocket)
+        begin
+          socket.tcp_nodelay = true
+        rescue Socket::Error | IO::Error
+          # не ронять соединение из-за опции (сокет уже закрыт)
+        end
+      end
+      new_ssl_socket(socket)
+    end
+  end
 end

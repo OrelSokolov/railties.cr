@@ -22,6 +22,7 @@ require "./propshaft_helper"
 require "./assets_commands"
 require "./virtual_fs"
 require "./nodelay_server"
+require "./ssl_cert"
 require "./vite_dev"
 require "./testing/integration"
 require "./otel"
@@ -525,7 +526,7 @@ module CRails
           exit 3
         end
       else
-        STDERR.puts "Usage: app [serve] [worker] [scheduler] [routes] [middleware] [bot:poll PLATFORM] [assets:TASK] [-p PORT] [-b HOST]"
+        STDERR.puts "Usage: app [serve] [worker] [scheduler] [routes] [middleware] [bot:poll PLATFORM] [assets:TASK] [-p PORT] [-b HOST] [--ssl [--ssl-cert FILE --ssl-key FILE]]"
         exit 1
       end
     end
@@ -557,12 +558,21 @@ module CRails
     private def serve(args : Array(String)) : Nil
       port = config.port
       host = config.host
+      ssl = false
+      ssl_cert : String? = nil
+      ssl_key : String? = nil
       i = 0
       while i < args.size
         case args[i]
         when "-p", "--port" then port = args[i + 1].to_i; i += 2
         when "-b", "--bind" then host = args[i + 1]; i += 2
         when "-e", "--env"  then i += 2 # env already comes via CRAILS_ENV
+        # serve --ssl: TLS-листенеры вместо plain TCP. Без пары файлов
+        # генерится самоподписанный сертификат (tmp/ssl/, см. ssl_cert.cr) —
+        # secure origin для getUserMedia с телефона и прочего по сети.
+        when "--ssl"        then ssl = true; i += 1
+        when "--ssl-cert"   then ssl_cert = args[i + 1]; i += 2
+        when "--ssl-key"    then ssl_key = args[i + 1]; i += 2
         else
           STDERR.puts "Unknown option: #{args[i]}"
           exit 1
@@ -580,8 +590,39 @@ module CRails
       # Fake-режим: подмена соединения на throwaway-базу + сид ДО бинда —
       # ошибки подготовки падают громко, пока порт не занят.
       CRails::Fake.boot!(port) if CRails::Fake.mode?
+      # TLS-контекст ДО бинда: генерация/чтение сертификата падает громко,
+      # пока порт ещё не занят. Автопара — tmp/ssl/<host>.pem+key
+      # (CRails.root), переиспользуется пока свежа (см. ssl_cert.cr).
+      ssl_ctx : OpenSSL::SSL::Context::Server? = nil
+      tls_note : String? = nil
+      if ssl
+        # Явные пути перекрывают автопару (только парой: один файл без
+        # второго — отказ до бинда).
+        cert, key = CLI::SslCert.default_paths(CRails.root, host)
+        if ssl_cert || ssl_key
+          unless ssl_cert && ssl_key
+            STDERR.puts "ERROR: --ssl-cert and --ssl-key must be given together".colorize.red
+            exit 1
+          end
+          cert = ssl_cert.not_nil!
+          key = ssl_key.not_nil!
+        end
+        generated, cert = CLI::SslCert.ensure_pair(cert, key, host, [] of String)
+        ssl_ctx = OpenSSL::SSL::Context::Server.new
+        ssl_ctx.not_nil!.certificate_chain = cert
+        ssl_ctx.not_nil!.private_key = key
+        tls_note = if generated
+          "self-signed #{cert} (#{CLI::SslCert::DAYS} days) — accept the browser warning once (mic/camera need a secure origin)"
+        else
+          "certs #{cert} + #{key}"
+        end
+      end
       begin
-        address = server.bind_tcp(host, port, reuse_port: reuse_port)
+        address = if (ctx = ssl_ctx)
+          bind_tls_address(server, host, port, ctx, reuse_port)
+        else
+          server.bind_tcp(host, port, reuse_port: reuse_port)
+        end
       rescue e : Socket::BindError
         # Busy port etc.: one red line instead of a raw backtrace dump.
         STDERR.puts (e.message || "Could not bind to #{host}:#{port}").colorize.red
@@ -605,11 +646,26 @@ module CRails
       end
       Signal::INT.trap { shutdown.call(Signal::INT) }
       Signal::TERM.trap { shutdown.call(Signal::TERM) }
-      CRails.logger.info { "CRails #{VERSION} (#{CRails.env}) listening on http://#{address}#{" (reuse_port)" if reuse_port}" }
+      CRails.logger.info { "CRails #{VERSION} (#{CRails.env}) listening on #{ssl_ctx ? "https" : "http"}://#{address}#{" (reuse_port)" if reuse_port}" }
+      CRails.logger.info { "TLS: #{tls_note}" } if tls_note
       server.listen
       # server.listen returns once the server is closed: drain is done.
       CRails.logger.info { "server drained, bye" }
       delete_pidfile
+    end
+
+    # TLS-листенер одного адреса: TcpNodelaySslListener (NODELAY до
+    # handshake) через server.bind — stdlib bind_tls(…) регистрирует
+    # OpenSSL::SSL::Server без NODELAY, и 40ms-сталлы больших ответов
+    # возвращались бы на HTTPS (см. nodelay_server.cr).
+    private def bind_tls_address(server : HTTP::Server, host : String,
+                                 port : Int, ctx : OpenSSL::SSL::Context::Server,
+                                 reuse_port : Bool) : Socket::IPAddress
+      listener = CRails::TcpNodelaySslListener.new(
+        TCPServer.new(host, port, reuse_port: reuse_port), ctx)
+      listener.start_immediately = false
+      server.bind(listener)
+      listener.local_address.as(Socket::IPAddress)
     end
 
     private def write_pidfile : Nil

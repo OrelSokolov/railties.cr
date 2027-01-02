@@ -82,12 +82,18 @@ module CRails
           port : String? = nil
           host : String? = nil
           env = "development"
+          ssl_flags = [] of String
           i = 0
           while i < args.size
             case args[i]
             when "-p", "--port" then port = args[i + 1]; i += 2
             when "-b", "--bind" then host = args[i + 1]; i += 2
             when "-e", "--env"  then env = args[i + 1]; i += 2
+            # serve --ssl (--ssl-cert/--ssl-key): watch сам не биндит,
+            # пробрасывает флаги в bin/<app> serve (TLS-сторона — там).
+            when "--ssl"        then ssl_flags << "--ssl"; i += 1
+            when "--ssl-cert"   then ssl_flags << "--ssl-cert" << args[i + 1]; i += 2
+            when "--ssl-key"    then ssl_flags << "--ssl-key" << args[i + 1]; i += 2
             else
               abort "ERROR: unknown option #{args[i]}"
             end
@@ -96,6 +102,7 @@ module CRails
           @release = env == "production"
           @app_args << "-p" << port if port
           @app_args << "-b" << host if host
+          @app_args.concat(ssl_flags)
 
           Build.ensure_app
           claim_lock
