@@ -75,7 +75,8 @@ describe "CRails::Fake::SchemaReader" do
   schema = CRails::Fake::SchemaReader.parse("#{__DIR__}/fixtures/fake_schema.cr")
 
   it "parses tables and columns" do
-    schema.map(&.name).should eq(["widgets", "gadgets", "schema_migrations"])
+    schema.map(&.name).should eq(
+      ["widgets", "gadgets", "threads", "thread_messages", "logs", "schema_migrations"])
     widgets = schema.first
     widgets.has_id?.should be_true
     widgets.column("name").not_nil!.null.should be_false
@@ -157,6 +158,56 @@ describe "CRails::Fake::Seeder" do
       s.seed
     end
     db.query_one("SELECT name FROM widgets WHERE id = 2", as: String).should eq(first)
+    db.close
+  ensure
+    File.delete(db_path) if File.exists?(db_path)
+  end
+
+  # Переписки (эвристика role + body): реплики чередуются user → agent
+  # телами из банка, тайтл родительского треда — первый вопрос;
+  # role-журнал (default "agent" / словарь без user) не пересобирается,
+  # значения берутся из словаря «модели» (register_vocab — ручной вызов
+  # того же реестра, который в приложении наполняет fake/vocab.cr).
+  it "assembles conversations and thread titles, skips role journals" do
+    CRails::Fake.register_vocab("logs", "ROLES", ["worker", "reader"])
+    File.delete(db_path) if File.exists?(db_path)
+    db = DB.open("sqlite3://#{db_path}")
+    config = CRails::Fake::Config.new
+    config.count("threads", 3)
+    config.count("thread_messages", 8)
+    config.count("logs", 6)
+    seeder = CRails::Fake::Seeder.new(db, schema, config, 20260102_i64)
+    seeder.create_schema
+    seeder.seed
+
+    rows = db.query_all(
+      "SELECT thread_id, role, body FROM thread_messages ORDER BY thread_id, id",
+      as: {Int64, String, String})
+    rows.should_not be_empty
+    rows.group_by(&.[0]).each do |_tid, msgs|
+      msgs.each_with_index do |(gid, role, body), i|
+        role.should eq(i.even? ? "user" : "agent")
+        question, answer = CRails::Fake::Faker::DIALOG[(i // 2 + gid.to_i32) % CRails::Fake::Faker::DIALOG.size]
+        body.should eq(i.even? ? question : answer)
+      end
+    end
+
+    # Тайтл треда — первый вопрос (substr 60); тред без сообщений
+    # сохраняет сидер-заголовок (генерённые слова).
+    db.query_all(
+      "SELECT t.title, (SELECT body FROM thread_messages m WHERE m.thread_id = t.id AND m.role = 'user' ORDER BY m.id LIMIT 1) FROM threads t",
+      as: {String, String?}).each do |(title, first)|
+      if first
+        title.should eq(first[0, 60])
+      else
+        title.should_not be_empty
+      end
+    end
+
+    # logs: словарь «модели» (ROLES) без user-ролей — перепиской НЕ стал,
+    # значения из словаря, не из generic-пула.
+    db.query_all("SELECT DISTINCT role FROM logs", as: String).sort
+      .should eq(["reader", "worker"])
     db.close
   ensure
     File.delete(db_path) if File.exists?(db_path)

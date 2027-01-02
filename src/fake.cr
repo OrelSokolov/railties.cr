@@ -12,15 +12,17 @@
 #   CRAILS_FAKE_FRESH=1  — пересоздать базу на буте (свежие данные)
 #   CRAILS_FAKE_PORT     — порт fake-команды по умолчанию (дефолт 9090)
 #
-# Данные тюнятся приложением через CRails::Fake.configure
-# (config/initializers/fake.cr — конвенция, см. fake/config.cr); без
-# конфига работают эвристики по именам колонок.
+# Данные автономны: пулы значений выводятся из КОНСТАНТ моделей
+# (fake/vocab.cr — Task::STATUSES и т.п., Rails-конвенция), диалоги
+# собираются эвристикой (fake/seeder.cr — таблица с role+body, где role
+# «чатовый»), тюнинг через CRails::Fake.configure — ОПЦИОНАЛЕН.
 
 require "file_utils"
 require "./fake/faker"
 require "./fake/schema_reader"
 require "./fake/config"
 require "./fake/seeder"
+require "./fake/vocab"
 
 module CRails
   module Fake

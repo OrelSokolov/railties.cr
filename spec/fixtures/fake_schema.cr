@@ -25,6 +25,32 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_02_040000) do
     t.datetime "updated_at", null: false
   end
 
+  # Переписка: role (default "user" — «чатовый») + body + FK на тред
+  # с title — сидер собирает диалог чередованием user → agent и
+  # выносит title треда из первого вопроса.
+  create_table "threads", force: :cascade do |t|
+    t.string "title", default: "New thread", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
+  create_table "thread_messages", force: :cascade do |t|
+    t.integer "thread_id", null: false
+    t.string "role", default: "user", null: false
+    t.text "body"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["thread_id"], name: "index_thread_messages_on_thread_id"
+  end
+
+  # Роль-журнал: default "agent" — НЕ переписка, сидер не пере собирал.
+  create_table "logs", force: :cascade do |t|
+    t.string "role", default: "agent", null: false
+    t.text "body"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
   create_table "schema_migrations", id: false, force: :cascade do |t|
     t.string "version", null: false
   end
