@@ -5,6 +5,11 @@ require "colorize"
 require "action_pack_cr"
 require "importmap_cr"
 require "propshaft_cr"
+# Fake-режим (bin/<app> fake / CRAILS_FAKE=1) работает с базой моделей
+# напрямую — railties требует active_record_cr (db-таски и генератор
+# AR-код уже генерируют).
+require "active_record_cr"
+require "./fake"
 require "./observability"
 require "./credentials"
 require "./middleware"
@@ -470,6 +475,20 @@ module CRails
     def boot(argv : Array(String)) : Nil
       case argv[0]? || "serve"
       when "serve" then serve(argv.skip(1)) # skip(1), not [1..]: [][1..] raises
+      # Fake-режим: throwaway SQLite с генерированными данными + автологин
+      # devise (см. src/fake.cr) — просмотр вёрстки без логина и дев-базы.
+      # ARGV мутируется в serve, флаги (-p/-b) сохраняются; ENV["CRAILS_FAKE"]
+      # — контракт с devise-фильтром автологина и /is_fake. Порт по
+      # умолчанию — свой (CRails::Fake.default_port, 9090): fake-сервер
+      # соседствует с живым дев-сервером (3000) без флага -p; явный
+      # -p/--port сильнее.
+      when "fake"
+        ENV["CRAILS_FAKE"] = "1"
+        argv[0] = "serve"
+        unless argv.includes?("-p") || argv.includes?("--port")
+          argv << "-p" << CRails::Fake.default_port.to_s
+        end
+        boot(argv)
       when "routes" then print_routes
       when "middleware" then print_middleware
       when .starts_with?("assets:")
@@ -558,6 +577,9 @@ module CRails
       end
       middleware_chain # compose before listening: no first-request race
       reuse_port = ENV["CRAILS_REUSE_PORT"]? == "1"
+      # Fake-режим: подмена соединения на throwaway-базу + сид ДО бинда —
+      # ошибки подготовки падают громко, пока порт не занят.
+      CRails::Fake.boot!(port) if CRails::Fake.mode?
       begin
         address = server.bind_tcp(host, port, reuse_port: reuse_port)
       rescue e : Socket::BindError

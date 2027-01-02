@@ -156,6 +156,14 @@ module CRails
         end
         health_response(context)
         true
+      when "/is_fake"
+        # Fake-режим-проба (bin/<app> fake / CRAILS_FAKE=1): единственный
+        # встроенный служебный роут фичи — текст true/false, как /up
+        # до роутинга (app-роуты приоритетны).
+        context.response.status_code = 200
+        context.response.headers["Content-Type"] = "text/plain; charset=utf-8"
+        context.response.print(CRails::Fake.mode? ? "true" : "false")
+        true
       when "/metrics"
         metrics_response(context)
         true

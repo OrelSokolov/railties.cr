@@ -1,5 +1,5 @@
 name: railties_cr
-version: 0.2.16
+version: 0.2.17
 crystal: ">= 1.22.0"
 dependencies:
   attr_reader_cr:
@@ -13,6 +13,12 @@ dependencies:
     version: ~> 0.1.0
   action_pack_cr:
     github: OrelSokolov/action_pack.cr
+    version: ~> 0.2.0
+  # Fake-режим (src/fake.cr) поднимает throwaway SQLite и сеет данные
+  # через соединение моделей — db-таски/генератор уже генерируют AR-код,
+  # зависимость честная.
+  active_record_cr:
+    github: OrelSokolov/active_record.cr
     version: ~> 0.2.0
   importmap_cr:
     github: OrelSokolov/importmap.cr

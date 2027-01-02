@@ -8,6 +8,10 @@ shards:
     git: https://github.com/orelsokolov/action_view.cr.git
     version: 0.1.12
 
+  active_record_cr:
+    git: https://github.com/orelsokolov/active_record.cr.git
+    version: 0.2.2
+
   active_support_cr:
     git: https://github.com/orelsokolov/active_support.cr.git
     version: 0.1.18
@@ -55,4 +59,8 @@ shards:
   redis:
     git: https://github.com/jgaskins/redis.git
     version: 0.17.0
+
+  sqlite3:
+    git: https://github.com/crystal-lang/crystal-sqlite3.git
+    version: 0.24.0
 
